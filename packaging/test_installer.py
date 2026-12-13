@@ -175,7 +175,7 @@ def main():
             hd.click(w, "Close")
         check("the setup program ends normally", hd.finished(pi) == 0)
         want = ["app/clips_core.py", "app/Clips.pyw", "ffmpeg/bin/ffmpeg.exe", "ffmpeg/bin/ffprobe.exe", "yt-dlp/yt-dlp.exe",
-                "runtime/pythonw.exe", "runtime/python312._pth", "LICENSES/FFmpeg-GPL-3.0.txt", "LICENSES/SOURCES.txt",
+                "runtime/pythonw.exe", "runtime/python312._pth", "LICENSES/FFmpeg-GPL-3.0.txt", "LICENSES/SOURCES.txt", "LICENSES/SOURCE-OFFER.txt",
                 "LICENSES/Python-LICENSE.txt", "LICENSES/yt-dlp-Unlicense.txt", "ABOUT.txt", "uninstall.exe", "install.log"]
         have = [f.replace("\\", "/") for f in files(inst)]
         check("every part and licence is installed", [x for x in want if x not in have] == [], [x for x in want if x not in have])
@@ -211,7 +211,7 @@ def main():
         pi = hd.start(os.path.join(inst, "runtime", "pythonw.exe"), '-B -c "%s"' % probe.replace('"', '\\"'), os.path.join(inst, "app"))
         hd.finished(pi, 30)
         text = open(note, encoding="utf-8").read() if os.path.isfile(note) else ""
-        check("About shows the licences note", text.startswith("About Clips|") and "GPL v3" in text and "SOURCES.txt" in text, text[:120])
+        check("About shows the licences note", text.startswith("About Clips|") and "GPL v3" in text and "SOURCE-OFFER.txt" in text, text[:120])
 
         # 4. a real cut with the installed runtime and ffmpeg, every way to open a network connection refused
         video = os.path.join(work, "in.mp4")

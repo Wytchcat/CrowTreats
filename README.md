@@ -46,4 +46,8 @@ first time ("More info", then "Run anyway").
     python packaging\build.py --ffmpeg-dir <ffmpeg\bin> --ytdlp <yt-dlp.exe> --out ClipsSetup.exe
     python packaging\test_installer.py ClipsSetup.exe     # install, open, cut offline, uninstall, on a hidden desktop
 
+When you give `ClipsSetup.exe` to someone, give them the matching ffmpeg source file with it
+(`ffmpeg-<version>.tar.xz` from ffmpeg.org, signature checked); `LICENSES\\SOURCE-OFFER.txt` in the install says so.
+A new ffmpeg build needs the new source file and the offer in `build.py` updated.
+
 Setup switches: `/S` silent, `/D=folder`, `/uninstall`. Errors are written to `%TEMP%\ClipsSetup.log`.

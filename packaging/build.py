@@ -39,6 +39,22 @@ yt-dlp          yt-dlp\\, the Unlicense (yt-dlp-Unlicense.txt). Its release file
                 combined file is under GPL v3 (FFmpeg-GPL-3.0.txt applies).
                 Source: https://github.com/yt-dlp/yt-dlp
 """
+OFFER = """Written offer of source code
+
+ffmpeg 9.0.2 (GPL v3), in the ffmpeg folder
+  Its source is the file ffmpeg-9.0.2.tar.xz, FFmpeg release n9.0.2, commit 946fcce07b,
+  SHA-256 8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e.
+  It is supplied with ClipsSetup.exe in the folder source-offer.
+
+yt-dlp (its release file is under GPL v3), in the yt-dlp folder
+  Its source for each version is at https://github.com/yt-dlp/yt-dlp/releases
+
+For at least three years after you received this program, the person or business that gave it to you will give you a
+copy of the source named above on request, for no more than the cost of sending it.
+
+The ffmpeg build also contains other open-source libraries (x264, x265 and others). They and their versions are listed
+in FFmpeg-build-readme.txt; the builder's page is https://www.gyan.dev/ffmpeg/builds/
+"""
 ABOUT = """Clips (no AI)
 
 Cuts a long video into short vertical clips. It finds the likely best stretches from loudness, speech, scene changes
@@ -46,7 +62,7 @@ and your own hints; no AI model is used, and your original videos are never chan
 
 Parts inside this install, each under its own licence (see the LICENSES folder next to this program):
   Python 3.12 (PSF licence), ffmpeg 9.0.2 (GPL v3), yt-dlp (Unlicense; its release file also contains GPL v3 code).
-  Where to get their source code: LICENSES\\SOURCES.txt
+  Where to get their source code, and our written offer of it: LICENSES\\SOURCES.txt and SOURCE-OFFER.txt
 
 Get from YouTube fetches only what you ask for, with no cookies or logins, and only subtitles the creator uploaded.
 Only fetch videos you own or have permission to use; YouTube's terms restrict downloading otherwise.
@@ -103,6 +119,7 @@ def stage(root, ffmpeg_dir, ytdlp):
     put(ytdlp, os.path.join(root, "yt-dlp", "yt-dlp.exe"))
     write(os.path.join(root, "LICENSES", "yt-dlp-Unlicense.txt"), UNLICENSE)
     write(os.path.join(root, "LICENSES", "SOURCES.txt"), SOURCES)
+    write(os.path.join(root, "LICENSES", "SOURCE-OFFER.txt"), OFFER)
     write(os.path.join(root, "ABOUT.txt"), ABOUT)
     put(os.path.join(TOOL, "README.md"), os.path.join(root, "README.md"))
     # compiled once, never checked against the source, so the installed copy never writes or recompiles
