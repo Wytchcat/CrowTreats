@@ -1,0 +1,376 @@
+"""The window, driven on a hidden Windows desktop of its own: nothing ever shows on the user's screen.
+
+Run: python tests/test_window.py [screenshot_folder]
+The parent makes a desktop (CreateDesktop), starts this file on it with no console, and watches the user's own desktop
+for any window of that process. The child refuses to open anything unless it really is on that desktop.
+Measuring and cutting are stand-ins here (no ffmpeg needed), but cancelling goes through the real process-killing code.
+"""
+import ctypes
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from ctypes import wintypes
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ENV = "CLIPS_TEST_DESKTOP"
+user32 = ctypes.WinDLL("user32", use_last_error=True)
+kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+ENUM = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+
+class STARTUPINFOW(ctypes.Structure):
+    _fields_ = [("cb", wintypes.DWORD), ("lpReserved", wintypes.LPWSTR), ("lpDesktop", wintypes.LPWSTR),
+                ("lpTitle", wintypes.LPWSTR), ("dwX", wintypes.DWORD), ("dwY", wintypes.DWORD),
+                ("dwXSize", wintypes.DWORD), ("dwYSize", wintypes.DWORD), ("dwXCountChars", wintypes.DWORD),
+                ("dwYCountChars", wintypes.DWORD), ("dwFillAttribute", wintypes.DWORD), ("dwFlags", wintypes.DWORD),
+                ("wShowWindow", wintypes.WORD), ("cbReserved2", wintypes.WORD), ("lpReserved2", ctypes.c_void_p),
+                ("hStdInput", wintypes.HANDLE), ("hStdOutput", wintypes.HANDLE), ("hStdError", wintypes.HANDLE)]
+
+
+class PROCESS_INFORMATION(ctypes.Structure):
+    _fields_ = [("hProcess", wintypes.HANDLE), ("hThread", wintypes.HANDLE),
+                ("dwProcessId", wintypes.DWORD), ("dwThreadId", wintypes.DWORD)]
+
+
+user32.CreateDesktopW.restype = user32.OpenDesktopW.restype = user32.GetThreadDesktop.restype = wintypes.HANDLE
+user32.CreateDesktopW.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR, ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p]
+user32.OpenDesktopW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+user32.EnumDesktopWindows.argtypes = [wintypes.HANDLE, ENUM, wintypes.LPARAM]
+user32.CloseDesktop.argtypes = [wintypes.HANDLE]
+user32.GetThreadDesktop.argtypes = [wintypes.DWORD]
+user32.GetUserObjectInformationW.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD)]
+user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+kernel32.CreateProcessW.argtypes = [wintypes.LPCWSTR, wintypes.LPWSTR, ctypes.c_void_p, ctypes.c_void_p, wintypes.BOOL,
+                                    wintypes.DWORD, ctypes.c_void_p, wintypes.LPCWSTR, ctypes.c_void_p, ctypes.c_void_p]
+kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+kernel32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+kernel32.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
+kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+
+
+def parent():
+    name = "clips-test-%d" % os.getpid()
+    desk = user32.CreateDesktopW(name, None, None, 0, 0x10000000, None)
+    users = user32.OpenDesktopW("Default", 0, False, 0x0001)
+    assert desk and users, "no hidden desktop, or the user's desktop can't be watched"
+    os.environ[ENV] = name
+    log = os.path.join(tempfile.mkdtemp(prefix="clips_wintest_"), "child.log")
+    os.environ["CLIPS_TEST_LOG"] = log
+    os.environ["CLIPS_LOG"] = os.path.join(os.path.dirname(log), "window.log")
+    # anything ffplay opens during the test stays headless and silent
+    os.environ["SDL_VIDEODRIVER"] = os.environ["SDL_AUDIODRIVER"] = "dummy"
+    si, pi = STARTUPINFOW(), PROCESS_INFORMATION()
+    si.cb, si.lpDesktop = ctypes.sizeof(si), "winsta0\\" + name
+    # the real interpreter, not a venv launcher, so the process watched is the one with the windows
+    cmd = ctypes.create_unicode_buffer('"%s" "%s" %s' % (os.path.join(os.path.dirname(sys._base_executable), "pythonw.exe"),
+                                                        os.path.abspath(__file__),
+                                                        " ".join('"%s"' % a for a in sys.argv[1:])))
+    assert kernel32.CreateProcessW(None, cmd, None, None, False, 0x08000000 | 0x400, None, HERE,
+                                   ctypes.byref(si), ctypes.byref(pi)), ctypes.get_last_error()
+    seen, total, polls = set(), [0], 0
+
+    def each(hwnd, _):
+        p = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(p))
+        total[0] += 1
+        if p.value == pi.dwProcessId:
+            seen.add(hwnd)
+        return True
+    cb = ENUM(each)
+    end = time.time() + 120
+    while kernel32.WaitForSingleObject(pi.hProcess, 20) != 0 and time.time() < end:
+        user32.EnumDesktopWindows(users, cb, 0)
+        polls += 1
+    code = wintypes.DWORD(4)
+    if kernel32.WaitForSingleObject(pi.hProcess, 0) != 0:
+        kernel32.TerminateProcess(pi.hProcess, 4)
+    kernel32.GetExitCodeProcess(pi.hProcess, ctypes.byref(code))
+    with open(log, encoding="utf-8") as f:
+        print(f.read(), end="")
+    print("watched the user's desktop %d times (%d window sightings in all); windows of the test seen there: %d"
+          % (polls, total[0], len(seen)))
+    return 1 if seen or code.value or not total[0] else 0
+
+
+def child():
+    buf, need = ctypes.create_unicode_buffer(256), wintypes.DWORD()
+    user32.GetUserObjectInformationW(user32.GetThreadDesktop(kernel32.GetCurrentThreadId()), 2, buf, 512, ctypes.byref(need))
+    if buf.value != os.environ.get(ENV):
+        return 3        # not on the hidden desktop: open nothing
+    sys.stdout = sys.stderr = open(os.environ["CLIPS_TEST_LOG"], "w", encoding="utf-8", buffering=1)
+    sys.path.insert(0, os.path.join(HERE, ".."))
+    sys.path.insert(0, HERE)
+    import tkinter as tk
+    import clips_core as core
+    import clips_ffmpeg as fx
+    import clips_window as cw
+    from test_clips import synth
+
+    failed, shots = [], sys.argv[1] if len(sys.argv) > 1 else None
+    real_measure, real_cut, real_popen = fx.measure, fx.cut_clips, subprocess.Popen
+    opened = []
+    os.startfile = opened.append        # no Explorer window from a test
+
+    def check(name, ok, got=""):
+        print(("ok   " if ok else "FAIL ") + name + ("" if ok else "   got: %r" % (got,)))
+        if not ok:
+            failed.append(name)
+
+    def pump(until=lambda: False, seconds=0.3):
+        end = time.time() + seconds
+        while time.time() < end and not until():
+            root.update()
+            time.sleep(0.01)
+        root.update()
+
+    boxes = []      # every pop-up is recorded and answered No, unless a check says otherwise
+    real_wait = cw.ThemedBox.wait
+
+    def auto_wait(box):
+        boxes.append(box.title())
+        root.after(1, box.close)
+        return real_wait(box)
+    cw.ThemedBox.wait = auto_wait
+
+    d = tempfile.mkdtemp(prefix="clips_win_")
+    video = os.path.join(d, "my stream é.mp4")
+    with open(video, "wb") as f:
+        f.write(b"stand-in")
+    m = synth(600, loud_at=[(120, 160)])
+    m["subtitle_tracks"] = 0
+    fx.measure = lambda path, cancel=None, progress=None: dict(m)
+    cuts = []
+
+    def fake_cut(src, out, picks, **kw):
+        os.makedirs(out, exist_ok=True)
+        cuts.append((out, picks, kw))
+        return ["x"] * len(picks), []
+    fx.cut_clips = fake_cut
+
+    root = tk.Tk()
+    errors = []
+    w = cw.ClipsWindow(root)
+    root.report_callback_exception = lambda *a: errors.append(a[1])
+    pump()
+    idle = lambda: w.worker is not None and not w.worker.is_alive() and w.q.empty() and not w.busy
+    area = cw.work_area(root)
+    bottom = root.winfo_rooty() + root.winfo_height()
+    check("opens inside the screen above the taskbar", area[1] <= root.winfo_rooty() and bottom <= area[3], (bottom, area))
+    check("Cut and Cancel start disabled", w.cut_btn.instate(["disabled"]) and w.cancel_btn.instate(["disabled"]))
+    w.suggest()
+    check("no video: a themed box, no job", boxes[-1:] == ["Clips"] and w.worker is None, boxes)
+    w.set_path("video", video)
+    check("output folder filled in beside the video", w.paths["out"].get() == os.path.join(d, "clips", "my stream é"))
+    w.min_len.set("abc")
+    w.suggest()
+    check("a length that isn't a number is refused", len(boxes) == 2 and w.worker is None, boxes)
+    w.min_len.set("20")
+    w.suggest()
+    pump(idle, 10)
+    sug = w.data[4] if w.data else []
+    check("suggestions listed", 5 <= len(sug) == len(w.tree.get_children()) <= 20, len(sug))
+    check("five are ticked", len(w.ticked) == 5, w.ticked)
+    by = {c["rank"]: c for c in sug}
+    apart = all(a == b or by[a]["end"] <= by[b]["start"] or by[b]["end"] <= by[a]["start"] for a in w.ticked for b in w.ticked)
+    check("up to five ticked, none overlapping", 0 < len(w.ticked) <= 5 and apart, w.ticked)
+    first = min(w.ticked)
+    clash = next(r for r in by[first]["overlaps"])
+    before = set(w.ticked)
+    w.toggle(str(clash))
+    check("an overlapping one cannot be ticked", w.ticked == before and "overlaps" in w.status.get(), w.status.get())
+    w.toggle(str(first))
+    check("untick works", first not in w.ticked)
+    w.toggle(str(first))
+    check("tick again works", first in w.ticked)
+    x, y, bw, bh = w.tree.bbox(str(first), "tick")
+    w.tree.event_generate("<Button-1>", x=x + bw // 2, y=y + bh // 2)
+    pump()
+    check("clicking the tick box unticks", first not in w.ticked, w.ticked)
+    w.toggle(str(first))
+
+    w.preset.set("high energy")
+    w.use_preset()
+    check("preset fills the weights", w.weights["peaks"].get() == "3", w.weights["peaks"].get())
+    for name, body, want in (("good.json", '{"peaks": 0, "nonsense": 4}', "0"), ("bad.json", "[1,2]", "0")):
+        p = os.path.join(d, name)
+        with open(p, "w") as f:
+            f.write(body)
+        w.apply_weights_file(p)
+        check("weights file " + name, w.weights["peaks"].get() == want, w.weights["peaks"].get())
+    check("a bad weights file says so", boxes[-1] == "Weights", boxes)
+
+    w.cut()
+    pump(idle, 10)
+    check("cut gets exactly the ticked clips, best first",
+          cuts and [c["rank"] for c in cuts[-1][1]] == sorted(w.ticked), cuts and [c["rank"] for c in cuts[-1][1]])
+    out = w.paths["out"].get()
+    check("report written, status says where", os.path.isfile(os.path.join(out, "report.md")) and out in w.status.get())
+    check("the folder is opened after cutting", opened == [out] and w.folder_btn.instate(["!disabled"]), opened)
+    with open(os.path.join(out, "clip-1.mp4"), "w") as f:
+        f.write("mine")
+    w.overwrite.set(True)
+    n, b = len(cuts), len(boxes)
+    w.cut()
+    pump(seconds=0.5)
+    check("replacing asks first, and No cuts nothing", len(cuts) == n and boxes[b:] == ["Replace clips?"], boxes[b:])
+    w.overwrite.set(False)
+
+    # Cancel: a real child process that would run a minute, through the real _run.
+    fx.measure = lambda path, cancel=None, progress=None: fx._run(
+        [sys._base_executable, "-c", "import time; time.sleep(60)"], cancel) and dict(m)
+    w.measured.clear()
+    w.suggest()
+    pump(seconds=1.0)
+    check("Cancel enabled while working, others not",
+          w.cancel_btn.instate(["!disabled"]) and w.suggest_btn.instate(["disabled"]) and w.cut_btn.instate(["disabled"]))
+    check("while working it says so, in the button and over the list", w.suggest_btn.cget("text") == "Working..." and
+          w.working.winfo_ismapped() and "Cancel stops it" in w.working.cget("text"), w.working.cget("text"))
+    b, t0 = len(boxes), time.time()
+    w.cancel_btn.invoke()
+    pump(idle, 8)
+    took = time.time() - t0
+    check("Cancel stops within 5 s (%.1f s)" % took, idle() and took < 5 and w.status.get() == "Cancelled.", w.status.get())
+    check("afterwards the button is back and the notice gone",
+          w.suggest_btn.cget("text") == "Suggest clips" and not w.working.winfo_ismapped())
+    check("a cancel is not an error box", len(boxes) == b, boxes[b:])
+    w.suggest()
+    pump(seconds=0.5)
+    w.on_close()
+    check("closing while working asks; No keeps the window", boxes[-1] == "Stop and close?" and root.winfo_exists())
+    w.do_cancel()
+    pump(idle, 8)
+
+    real_end_to_end(w, root, pump, idle, check, fx, (real_measure, real_cut, real_popen), opened, d, boxes)
+
+    # the one pop-up's safety: Escape and X are No, Enter presses the default (No for a question)
+    cw.ThemedBox.wait = real_wait
+    for label, act, want in (("Escape", lambda bx: bx.event_generate("<Escape>"), False),
+                             ("X", lambda bx: bx.tk.call(bx.protocol("WM_DELETE_WINDOW")), False),
+                             ("Enter", lambda bx: bx.event_generate("<Return>"), False),
+                             ("Yes button", lambda bx: bx.buttons[0].invoke(), True)):
+        bx = cw.ThemedBox(root, "t", "text", ("Yes", "No"), default=1)
+        bx.update()
+        bx.buttons[1].focus_force()
+        bx.update()
+        root.after(50, lambda bx=bx, act=act: act(bx))
+        root.after(3000, lambda bx=bx: bx.winfo_exists() and bx.close("timed out"))
+        check("pop-up: %s answers %s" % (label, "Yes" if want else "No"), real_wait(bx) is want, bx.answer)
+
+    root.geometry("760x520")
+    pump(seconds=0.5)
+    inside = [x for x in (w.suggest_btn, w.cut_btn, w.cancel_btn, w.watch_btn, w.folder_btn, w.progress)
+              if x.winfo_ismapped() and x.winfo_rooty() + x.winfo_height() <= root.winfo_rooty() + root.winfo_height()
+              and x.winfo_rootx() + x.winfo_width() <= root.winfo_rootx() + root.winfo_width()]
+    check("at the smallest size the buttons and bar are still inside", len(inside) == 6, len(inside))
+    check("no errors inside Tk", not errors, errors)
+    if shots:
+        fx.measure = lambda path, cancel=None, progress=None: dict(m)
+        root.geometry("980x640")
+        w.preset.set(core.DEFAULT_PRESET)
+        w.use_preset()
+        w.suggest()
+        pump(idle, 10)
+        pump(seconds=1)
+        shot(root, os.path.join(shots, "window.png"))
+        bx = cw.ThemedBox(root, "Replace clips?", "2 clip file(s) in that folder will be replaced. Replace them?",
+                          ("Replace", "Keep them"), default=1)
+        pump(seconds=1)
+        shot(bx, os.path.join(shots, "popup.png"))
+        bx.close()
+    root.destroy()
+    print("%d failed" % len(failed))
+    return 1 if failed else 0
+
+
+def real_end_to_end(w, root, pump, idle, check, fx, real, opened, d, boxes):
+    """Suggest, watch, cut and watch again with real ffmpeg, under pythonw as the user runs it."""
+    try:
+        ffmpeg = fx.find_ffmpeg()
+        fx.find_ffmpeg("ffprobe"), fx.find_ffmpeg("ffplay")
+    except Exception:
+        print("skipped: the real run needs ffmpeg, ffprobe and ffplay")
+        return
+    fx.measure, fx.cut_clips, popen = real
+    started = []
+
+    def spy(cmd, *a, **k):
+        p = popen(cmd, *a, **k)
+        if "ffplay" in os.path.basename(cmd[0]):
+            started.append((cmd, p))
+        return p
+    video = os.path.join(d, "real é.mp4")
+    mine = os.environ.get("CLIPS_TEST_VIDEO")   # optional: a real video; a copy of it is used
+    if mine:
+        shutil.copy(mine, video)
+    else:
+        subprocess.run([ffmpeg, "-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=15:d=70", "-f", "lavfi",
+                        "-i", "aevalsrc=0.3*sin(2*PI*300*t)*lt(mod(t\\,12)\\,9):s=16000:d=70", "-c:v", "libx264", "-c:a", "aac",
+                        video], check=True, creationflags=0x08000000, stdin=subprocess.DEVNULL)
+    subprocess.Popen = spy
+    w.set_path("video", video)
+    w.measured.clear()
+    w.max_len.set("60" if mine else "30")
+    check("a new video has no folder to open yet", w.folder_btn.instate(["disabled"]) and w.watch_btn.instate(["disabled"]))
+    b = len(boxes)
+    w.suggest()
+    pump(idle, 60)
+    check("real suggest lists clips, none saved yet", w.data and w.tree.get_children() and "Nothing is saved yet" in w.status.get(),
+          (w.status.get(), boxes[b:]))
+    w.watch_btn.invoke()
+    check("Watch plays that stretch of the original", started and "-ss" in started[-1][0] and video in started[-1][0], started)
+    check("the player starts without an error", started and started[-1][1].wait(90) == 0, started and started[-1][1].poll())
+    before = len(opened)
+    w.cut()
+    pump(idle, 120)
+    out = w.paths["out"].get()
+    made = sorted(w.saved.values())
+    check("real cut saves the ticked clips", made and all(os.path.getsize(p) > 1000 for p in made) and
+          len(made) == len(w.ticked), (made, w.status.get()))
+    check("the list says which file each became", all(w.tree.set(str(r), "saved") == os.path.basename(f) for r, f in w.saved.items()))
+    check("its folder is opened", opened[before:] == [out], opened[before:])
+    w.watch_btn.invoke()
+    check("Watch now plays the saved clip", started and started[-1][0][-1] == w.saved[min(w.saved)], started[-1][0])
+    check("that plays too", started[-1][1].wait(90) == 0)
+    with open(os.environ["CLIPS_LOG"], encoding="utf-8") as f:
+        text = f.read()
+    check("the log tells what happened", "suggestions" in text and "Made " in text and "watching:" in text)
+    w.broke(ValueError, ValueError("probe"), None)
+    with open(os.environ["CLIPS_LOG"], encoding="utf-8") as f:
+        check("a fault in the window is logged and shown", "fault:" in f.read() and boxes[-1] == "Clips", boxes[-1:])
+    subprocess.Popen = popen
+
+
+def shot(win, path):
+    """A picture of one window on the hidden desktop (PrintWindow; needs Pillow, only for looking at it)."""
+    from PIL import Image
+    gdi32 = ctypes.WinDLL("gdi32")
+    for f, res in ((user32.GetParent, wintypes.HWND), (user32.GetWindowDC, wintypes.HDC), (gdi32.CreateCompatibleDC, wintypes.HDC),
+                   (gdi32.CreateCompatibleBitmap, wintypes.HBITMAP)):
+        f.restype = res
+    hwnd = user32.GetParent(wintypes.HWND(win.winfo_id()))
+    r = wintypes.RECT()
+    user32.GetWindowRect(wintypes.HWND(hwnd), ctypes.byref(r))
+    w, h = r.right - r.left, r.bottom - r.top
+    wdc = user32.GetWindowDC(wintypes.HWND(hwnd))
+    mdc = gdi32.CreateCompatibleDC(wintypes.HDC(wdc))
+    bmp = gdi32.CreateCompatibleBitmap(wintypes.HDC(wdc), w, h)
+    gdi32.SelectObject(wintypes.HDC(mdc), wintypes.HBITMAP(bmp))
+    user32.PrintWindow(wintypes.HWND(hwnd), wintypes.HDC(mdc), 2)
+    head = (ctypes.c_uint32 * 11)(40, w, (-h) & 0xFFFFFFFF, 1 | (32 << 16), 0, 0, 0, 0, 0, 0, 0)
+    px = ctypes.create_string_buffer(w * h * 4)
+    gdi32.GetDIBits(wintypes.HDC(mdc), wintypes.HBITMAP(bmp), 0, h, px, head, 0)
+    Image.frombuffer("RGBX", (w, h), px, "raw", "BGRX", 0, 1).convert("RGB").save(path)
+    gdi32.DeleteObject(wintypes.HBITMAP(bmp))
+    gdi32.DeleteDC(wintypes.HDC(mdc))
+    user32.ReleaseDC(wintypes.HWND(hwnd), wintypes.HDC(wdc))
+
+
+if __name__ == "__main__":
+    if os.name != "nt":
+        print("skipped: the window test needs Windows")
+        sys.exit(0)
+    sys.exit(child() if os.environ.get(ENV) else parent())

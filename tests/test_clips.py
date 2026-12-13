@@ -1,0 +1,303 @@
+import hashlib, os, shutil, socket, subprocess, sys, tempfile, unittest
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+import clips_core as core
+import clips_ffmpeg as fx
+import clips_cli
+
+HERE = os.path.join(os.path.dirname(__file__), "..")
+
+
+def synth(duration=300, quiet_at=(), loud_at=()):
+    """Measurements: sound for 9 s, gap 3 s, repeating; optional loud stretches."""
+    ld, sil = [], []
+    t = 0.0
+    while t < duration:
+        ph = t % 12
+        db = -20.0 if ph < 9 else -90.0
+        if any(a <= t < b for a, b in loud_at):
+            db = -5.0 if ph < 9 else -90.0
+        ld.append((t, db)); t += 0.5
+    for k in range(0, int(duration // 12) + 1):
+        a, b = k * 12 + 9, k * 12 + 12
+        if a < duration:
+            sil.append((a, min(b, duration)))
+    return {"duration": float(duration), "has_audio": True, "loudness": ld, "silences": sil, "scenes": []}
+
+
+class Windows(unittest.TestCase):
+    def test_edges_at_gaps_and_length_range(self):
+        m = synth()
+        for c in core.suggest(m, count=50):
+            self.assertTrue(20 <= c["end"] - c["start"] <= 60)
+            self.assertTrue(c["start"] == 0 or any(a <= c["start"] <= b for a, b in m["silences"]))
+    def test_deterministic(self):
+        m = synth()
+        self.assertEqual(core.suggest(m), core.suggest(m))
+    def test_picks_never_overlap_and_keep_gap(self):
+        p = core.pick_best(core.suggest(synth(), count=1000), 6)
+        for i, a in enumerate(p):
+            for b in p[i + 1:]:
+                self.assertTrue(a["end"] + 5 <= b["start"] or b["end"] + 5 <= a["start"])
+    def test_lower_threshold_never_fewer(self):
+        m = synth()
+        self.assertGreaterEqual(len(core.suggest(m, count=50)), len(core.suggest(m, count=10)))
+    def test_overlapping_flagged(self):
+        s = core.suggest(synth(), count=20)
+        self.assertTrue(any(c["overlaps"] for c in s))
+        for c in s:
+            for r in c["overlaps"]:
+                self.assertIn(c["rank"], s[r - 1]["overlaps"])
+    def test_loud_stretch_wins(self):
+        m = synth(loud_at=[(120, 160)])
+        top = core.suggest(m, preset="high energy")[0]
+        self.assertTrue(top["start"] < 160 and top["end"] > 120)
+    def test_weight_zero_removes_signal(self):
+        m = synth(loud_at=[(120, 160)])
+        a = core.suggest(m, weights={k: 0 for k in core.PRESETS["everything"]} | {"speech": 1})
+        self.assertTrue(all(abs(c["score"] - c["sig"]["speech"]) < 1e-3 for c in a))
+    def test_spread_picks_different_parts(self):
+        s = core.suggest(synth(600), count=5, spread=True)
+        self.assertEqual(len({int((c["start"] + c["end"]) / 2 // 120) for c in s}), len(s))
+    def test_never_outside_video(self):
+        m = synth(75)
+        for c in core.suggest(m, count=100):
+            self.assertTrue(0 <= c["start"] and c["end"] <= 75)
+    def test_every_suggestion_has_why(self):
+        self.assertTrue(all(c["why"] for c in core.suggest(synth())))
+    def test_dip_edges_when_no_gaps(self):
+        m = synth(); m["silences"] = []
+        m["loudness"] = [(t, -20.0 if int(t) % 15 else -60.0) for t, _ in m["loudness"]]
+        s = core.suggest(m, count=100)
+        self.assertTrue(s and any("dip" in c["why"] for c in s))
+
+
+class RealVideoFindings(unittest.TestCase):
+    def test_music_all_through_still_gives_clips(self):
+        m = {"duration": 82.0, "has_audio": True, "loudness": [(i * 0.5, -12.0 - (i % 7)) for i in range(164)],
+             "silences": [], "scenes": []}
+        s = core.suggest(m, count=1000)
+        self.assertTrue(s and all(20 <= c["end"] - c["start"] <= 60 and "dip" in c["why"] for c in s))
+    def test_distinct_list_is_really_different(self):
+        d = core.distinct(core.suggest(synth(600), count=100000), 20)
+        self.assertEqual([c["rank"] for c in d], list(range(1, len(d) + 1)))
+        self.assertTrue(len(core.pick_best(d, 5)) == 5)
+        for i, a in enumerate(d):
+            for b in d[i + 1:]:
+                shared = min(a["end"], b["end"]) - max(a["start"], b["start"])
+                self.assertLessEqual(shared, min(a["end"] - a["start"], b["end"] - b["start"]) / 2)
+
+
+class Refusals(unittest.TestCase):
+    def test_silent(self):
+        m = synth(); m["loudness"] = [(t, -90.0) for t, _ in m["loudness"]]
+        with self.assertRaisesRegex(core.ClipsError, "Nothing to clip"):
+            core.suggest(m)
+    def test_no_audio(self):
+        m = synth(); m["has_audio"] = False
+        with self.assertRaisesRegex(core.ClipsError, "no audio"):
+            core.suggest(m)
+    def test_too_short(self):
+        with self.assertRaisesRegex(core.ClipsError, "Too short"):
+            core.suggest(synth(10))
+
+
+class TextInputs(unittest.TestCase):
+    def test_hint_time_and_word_raise_score(self):
+        m = synth()
+        base = {(c["start"], c["end"]): c["score"] for c in core.suggest(m, count=1000)}
+        hit = core.suggest(m, count=1000, hint_times=[130.0])
+        for c in hit:
+            was = base[(c["start"], c["end"])]
+            self.assertEqual(c["score"] > was, c["start"] <= 130 < c["end"])
+        cues = [(100.0, 105.0, "the secret word here")]
+        hw = core.suggest(m, count=1000, hint_words=["secret"], cues=cues)
+        self.assertTrue(any(c["score"] > base[(c["start"], c["end"])] for c in hw))
+    def test_chat_spike_raises_only_containing_window(self):
+        m = synth(); chat = [200 + i * 0.1 for i in range(200)]
+        base = {(c["start"], c["end"]): c["score"] for c in core.suggest(m, count=1000)}
+        for c in core.suggest(m, count=1000, chat=chat):
+            raised = c["score"] > base[(c["start"], c["end"])]
+            self.assertEqual(raised, c["start"] <= 200 < c["end"] or c["start"] <= 220 < c["end"] and c["sig"]["chat_n"] > 0)
+    def test_chat_unreadable_lines_skipped_and_counted(self):
+        t, sk = core.parse_chat("12:30 hello\nnonsense here\n95.5,user,hi\n\n[1:02:03] x")
+        self.assertEqual((t, sk), ([750.0, 95.5, 3723.0], 1))
+    def test_hints_odd_input_does_not_crash(self):
+        t, w, sk = core.parse_hints("# c\n1:00\n\x00\x01 weird ☃\n" + "x" * 500 + "\n12")
+        self.assertEqual(t, [60.0, 12.0]); self.assertEqual(sk, 1)
+    def test_missing_hint_or_chat_is_fine(self):
+        self.assertTrue(core.suggest(synth(), hint_times=(), chat=()))
+    def test_subtitles_srt_vtt_and_garbage(self):
+        srt = "1\n00:00:01,000 --> 00:00:03,500\nHello <i>there</i>\n\ngarbage\n\n2\n00:01:00,000 --> 00:01:02,000\nBye\n"
+        self.assertEqual(core.parse_subtitles(srt), [(1.0, 3.5, "Hello there"), (60.0, 62.0, "Bye")])
+        vtt = "WEBVTT\n\n00:05.000 --> 00:07.000\nHi\n"
+        self.assertEqual(core.parse_subtitles(vtt), [(5.0, 7.0, "Hi")])
+    def test_clip_caption_text_equals_source_lines(self):
+        cues = [(10.0, 12.0, "a"), (25.0, 27.0, "b"), (70.0, 72.0, "c")]
+        got = core.cues_for_clip(cues, 20.0, 60.0)
+        self.assertEqual([t for *_, t in got], ["b"]); self.assertEqual(got[0][:2], (5.0, 7.0))
+    def test_caption_never_flashes(self):
+        cues = [(i * 0.5, i * 0.5 + 0.45, "w%d" % i) for i in range(40)]
+        # dense source cues are fine to cut, but the rule is measurable:
+        self.assertGreater(core.caption_changes_per_second(cues), 3)
+        slow = [(i * 2.0, i * 2.0 + 1.5, "w") for i in range(10)]
+        self.assertLessEqual(core.caption_changes_per_second(slow), 3)
+    def test_no_captions_invented(self):
+        self.assertEqual(core.cues_for_clip([], 0, 30), [])
+    def test_flashing_marked(self):
+        m = synth(); m["scenes"] = [100 + i * 0.2 for i in range(10)]
+        f = [c for c in core.suggest(m, count=1000) if c["start"] <= 100 < c["end"]]
+        self.assertTrue(f and all(c["sig"]["flashing"] and "contains flashing" in c["why"] for c in f))
+
+
+class FfmpegParsing(unittest.TestCase):
+    def test_recorded_output(self):
+        err = "[silencedetect @ 0x1] silence_start: 9.0\n[silencedetect @ 0x1] silence_end: 12.0 | silence_duration: 3\n[silencedetect @ 0x1] silence_start: 21"
+        self.assertEqual(fx.parse_silences(err, 30.0), [(9.0, 12.0), (21.0, 30.0)])
+        txt = "frame:0 pts:0 pts_time:0\nlavfi.astats.Overall.RMS_level=-20.5\nframe:1 pts:8000 pts_time:0.5\nlavfi.astats.Overall.RMS_level=-inf\n"
+        self.assertEqual(fx.parse_loudness(txt), [(0.0, -20.5), (0.5, -120.0)])
+        self.assertEqual(fx.parse_scenes("frame:3 pts:4 pts_time:1.2\nlavfi.scene_score=0.5\n"), [1.2])
+    def test_command_builder_does_not_run(self):
+        c = fx.build_cut_command("in.mp4", "out.mp4", 10, 40, reframe="blur", srt_path="/t/c.srt")
+        j = " ".join(c)
+        self.assertIn("-ss 10.000 -t 30.000", j); self.assertIn("1080:1920", j); self.assertIn("boxblur", j); self.assertIn("subtitles", j)
+        self.assertNotIn("subtitles", " ".join(fx.build_cut_command("i", "o", 0, 20)))
+        self.assertIn("ih*9/16", " ".join(fx.build_cut_command("i", "o", 0, 20, reframe="crop")))
+
+
+class Launcher(unittest.TestCase):
+    def test_double_click_finds_ffmpeg_under_documents_and_keeps_a_set_one(self):
+        import runpy, types
+        home = tempfile.mkdtemp(prefix="clipshome_")
+        want = os.path.join(home, "Documents", "ffmpeg-1", "build", "bin")
+        os.makedirs(want)
+        saved, real = dict(os.environ), sys.modules.get("clips_window")
+        sys.modules["clips_window"] = types.SimpleNamespace(main=lambda: None)
+        try:
+            os.environ["USERPROFILE"] = os.environ["HOME"] = home
+            os.environ.pop("CLIPS_FFMPEG_DIR", None)
+            runpy.run_path(os.path.join(HERE, "Clips.pyw"))
+            self.assertEqual(os.environ["CLIPS_FFMPEG_DIR"], want)
+            os.environ["CLIPS_FFMPEG_DIR"] = "mine"
+            runpy.run_path(os.path.join(HERE, "Clips.pyw"))
+            self.assertEqual(os.environ["CLIPS_FFMPEG_DIR"], "mine")
+        finally:
+            os.environ.clear(); os.environ.update(saved)
+            sys.modules.pop("clips_window", None)
+            if real:
+                sys.modules["clips_window"] = real
+            shutil.rmtree(home, ignore_errors=True)
+
+
+class NoAIorNetwork(unittest.TestCase):
+    def test_code_has_no_model_or_network_calls(self):
+        bad = ["import socket", "urllib", "requests", "http.client", "torch", "whisper", "onnx", "transformers", "llama", "openai", "ftplib", "smtplib", "urlopen"]
+        for f in ("clips_core.py", "clips_ffmpeg.py", "clips_cli.py"):
+            src = open(os.path.join(HERE, f), encoding="utf-8").read().lower()
+            for b in bad:
+                self.assertNotIn(b.lower(), src, "%s mentions %s" % (f, b))
+
+
+def tool(name):
+    try:
+        return fx.find_ffmpeg(name)
+    except core.ClipsError:
+        return None
+
+
+@unittest.skipUnless(tool("ffmpeg") and tool("ffprobe"), "ffmpeg not installed")
+class RealFfmpeg(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.d = tempfile.mkdtemp(prefix="clipstest_")
+        cls.v = os.path.join(cls.d, "my video é.mp4")
+        subprocess.run([tool("ffmpeg"), "-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=15:d=100",
+                        "-f", "lavfi", "-i", "aevalsrc=0.3*sin(2*PI*300*t)*lt(mod(t\\,12)\\,9):s=16000:d=100",
+                        "-c:v", "libx264", "-c:a", "aac", cls.v], check=True)
+        cls.nosound = os.path.join(cls.d, "mute.mp4")
+        subprocess.run([tool("ffmpeg"), "-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=15:d=40", "-an", cls.nosound], check=True)
+        open(os.path.join(cls.d, "bad.mp4"), "wb").write(b"not a video at all")
+        cls.srt = os.path.join(cls.d, "s.srt")
+        open(cls.srt, "w").write("1\n00:00:02,000 --> 00:00:05,000\nHello clip\n")
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.d, ignore_errors=True)
+    def digest(self, p):
+        return hashlib.sha256(open(p, "rb").read()).hexdigest()
+    def test_full_run_original_untouched_and_vertical(self):
+        before = self.digest(self.v); out = os.path.join(self.d, "o1")
+        self.assertEqual(clips_cli.main([self.v, "--count", "2", "--out", out, "--subs", self.srt, "--max-len", "30"]), 0)
+        self.assertEqual(before, self.digest(self.v))
+        self.assertTrue(os.path.exists(os.path.join(out, "report.md")))
+        clips = sorted(f for f in os.listdir(out) if f.endswith(".mp4"))
+        self.assertTrue(clips)
+        r = subprocess.run([tool("ffprobe"), "-v", "error", "-select_streams", "v", "-show_entries", "stream=width,height", "-of", "csv=p=0", os.path.join(out, clips[0])], capture_output=True, text=True)
+        self.assertEqual(r.stdout.strip(), "1080,1920")
+        self.assertEqual([f for f in os.listdir(out) if f.startswith("clips_cut_")], [])
+    def test_tall_phone_video_and_scene_cut(self):
+        tall = os.path.join(self.d, "tall.mp4")
+        subprocess.run([tool("ffmpeg"), "-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=black:s=180x400:r=15:d=20",
+                        "-f", "lavfi", "-i", "color=c=white:s=180x400:r=15:d=20", "-f", "lavfi", "-i", "sine=d=40",
+                        "-filter_complex", "[0:v][1:v]concat[v]", "-map", "[v]", "-map", "2:a", "-c:v", "libx264", tall], check=True)
+        m = fx.measure(tall)
+        self.assertEqual([round(x) for x in m["scenes"]], [20])
+        self.assertTrue(m["loudness"] and m["duration"] > 39)
+        for mode in ("blur", "crop"):
+            out = os.path.join(self.d, "tall_" + mode)
+            made, _ = fx.cut_clips(tall, out, [{"start": 0.0, "end": 5.0}], reframe=mode)
+            r = subprocess.run([tool("ffprobe"), "-v", "error", "-select_streams", "v", "-show_entries", "stream=width,height",
+                                "-of", "csv=p=0", made[0]], capture_output=True, text=True)
+            self.assertEqual(r.stdout.strip(), "1080,1920", mode)
+    def test_scenes_found_in_pieces_and_without_the_first_path(self):
+        cut = os.path.join(self.d, "cuts.webm")
+        subprocess.run([tool("ffmpeg"), "-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=black:s=1280x720:r=15:d=20",
+                        "-f", "lavfi", "-i", "color=c=white:s=1280x720:r=15:d=15", "-filter_complex", "[0:v][1:v]concat[v]",
+                        "-map", "[v]", "-c:v", "libvpx-vp9", "-deadline", "realtime", "-cpu-used", "8", cut], check=True)
+        piece, paths = fx.PIECE, fx.SCENE_PATHS
+        try:
+            fx.PIECE, said = 8.0, []
+            for first in (paths, ((["-hwaccel", "no_such_thing"], ""),) + paths[1:]):
+                fx.SCENE_PATHS = first
+                got = fx.find_scenes(cut, 35.0, 0.3, None, lambda *a: said.append(a))
+                self.assertEqual([round(x) for x in got], [20])
+            self.assertIn("Finding scene cuts (91%)", [a[2] for a in said])
+        finally:
+            fx.PIECE, fx.SCENE_PATHS = piece, paths
+    def test_stack_puts_left_half_on_top(self):
+        two = os.path.join(self.d, "two.mp4")
+        subprocess.run([tool("ffmpeg"), "-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=red:s=160x180:r=15:d=4",
+                        "-f", "lavfi", "-i", "color=c=blue:s=160x180:r=15:d=4", "-filter_complex", "hstack", two], check=True)
+        out = os.path.join(self.d, "stacked")
+        made, _ = fx.cut_clips(two, out, [{"start": 0.0, "end": 3.0}], reframe="stack")
+        def colour(y):
+            r = subprocess.run([tool("ffmpeg"), "-v", "error", "-i", made[0], "-frames:v", "1", "-vf",
+                                "crop=2:2:540:%d,format=rgb24" % y, "-f", "rawvideo", "-"], capture_output=True, check=True)
+            return "red" if r.stdout[0] > r.stdout[2] else "blue"
+        self.assertEqual((colour(100), colour(900), colour(1020), colour(1800)), ("red", "red", "blue", "blue"))
+    def test_existing_clip_not_overwritten(self):
+        out = os.path.join(self.d, "o2"); os.makedirs(out)
+        open(os.path.join(out, "clip-1.mp4"), "w").write("mine")
+        clips_cli.main([self.v, "--count", "1", "--out", out, "--max-len", "30"])
+        self.assertEqual(open(os.path.join(out, "clip-1.mp4")).read(), "mine")
+    def test_corrupt_refused_and_left_alone(self):
+        b = os.path.join(self.d, "bad.mp4"); h = self.digest(b)
+        self.assertEqual(clips_cli.main([b, "--suggest", "3"]), 2); self.assertEqual(h, self.digest(b))
+    def test_no_audio_says_so(self):
+        self.assertEqual(clips_cli.main([self.nosound, "--suggest", "3"]), 2)
+    def test_cancel_leaves_no_half_clip(self):
+        import threading
+        ev = threading.Event(); ev.set(); out = os.path.join(self.d, "o3")
+        with self.assertRaises(core.ClipsError):
+            fx.cut_clips(self.v, out, [{"start": 0.0, "end": 30.0}], cancel=ev)
+        self.assertEqual([f for f in os.listdir(out)], [])
+    def test_runs_with_sockets_blocked(self):
+        real = socket.socket
+        def boom(*a, **k): raise AssertionError("network used")
+        socket.socket = boom
+        try:
+            self.assertEqual(clips_cli.main([self.v, "--suggest", "3", "--max-len", "30"]), 0)
+        finally:
+            socket.socket = real
+
+
+if __name__ == "__main__":
+    unittest.main()
