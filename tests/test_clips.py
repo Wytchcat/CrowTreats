@@ -1,5 +1,10 @@
 import hashlib, os, shutil, socket, subprocess, sys, tempfile, unittest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+import hashlib
+import io
+import json
+import threading
+import time
 import clips_core as core
 import clips_ffmpeg as fx
 import clips_cli
@@ -191,10 +196,123 @@ class Launcher(unittest.TestCase):
 class NoAIorNetwork(unittest.TestCase):
     def test_code_has_no_model_or_network_calls(self):
         bad = ["import socket", "urllib", "requests", "http.client", "torch", "whisper", "onnx", "transformers", "llama", "openai", "ftplib", "smtplib", "urlopen"]
-        for f in ("clips_core.py", "clips_ffmpeg.py", "clips_cli.py"):
+        # clips_youtube.py is the one file allowed to use the network
+        for f in sorted(x for x in os.listdir(HERE) if x.endswith((".py", ".pyw")) and x != "clips_youtube.py"):
             src = open(os.path.join(HERE, f), encoding="utf-8").read().lower()
             for b in bad:
                 self.assertNotIn(b.lower(), src, "%s mentions %s" % (f, b))
+
+
+class YouTube(unittest.TestCase):
+    """No network: yt-dlp is a stand-in script, and the update's downloads are made up."""
+
+    def setUp(self):
+        import clips_youtube
+        self.yt = clips_youtube
+        self.d = tempfile.mkdtemp(prefix="clipsyt_")
+        self.fake = os.path.join(self.d, "fake_ytdlp.py")
+        with open(self.fake, "w", encoding="utf-8") as f:
+            f.write(FAKE)
+        self.saved = dict(os.environ)
+        os.environ["CLIPS_YTDLP"] = self.fake
+        self.real_ff = fx.find_ffmpeg
+        fx.find_ffmpeg = lambda name: os.path.join(self.d, name)
+
+    def tearDown(self):
+        fx.find_ffmpeg = self.real_ff
+        os.environ.clear()
+        os.environ.update(self.saved)
+        shutil.rmtree(self.d, ignore_errors=True)
+
+    def test_links(self):
+        one = ("video", "https://www.youtube.com/watch?v=abcdefghijk")
+        for u in ("https://www.youtube.com/watch?v=abcdefghijk&list=PPSV", "youtu.be/abcdefghijk?t=3",
+                  "https://m.youtube.com/shorts/abcdefghijk"):
+            self.assertEqual(self.yt.parse(u), one, u)
+        self.assertEqual(self.yt.parse("https://www.youtube.com/@Some.One/featured"),
+                         ("list", "https://www.youtube.com/@Some.One/videos"))
+        self.assertEqual(self.yt.parse("https://youtube.com/playlist?list=PL_x-1")[0], "list")
+        for u in ("", "https://evil.example/watch?v=abcdefghijk", "https://youtube.com.evil.example/@a",
+                  "file:///c:/x", "--exec calc", "https://www.youtube.com/watch?v=short", "https://www.youtube.com/"):
+            with self.assertRaises(core.ClipsError, msg=u):
+                self.yt.parse(u)
+
+    def test_fetch_takes_one_video_and_only_creator_subtitles(self):
+        got = []
+        video, subs, warnings = self.yt.fetch("https://youtu.be/abcdefghijk", self.d, progress=got.append)
+        self.assertTrue(video.endswith("a video [abcdefghijk].mp4"))
+        self.assertTrue(subs.endswith(".en.srt"))
+        self.assertEqual(got, ["50%"])
+        self.assertEqual(warnings, ["WARNING: something minor"])
+        with open(os.path.join(self.d, "args.json"), encoding="utf-8") as f:
+            args = json.load(f)
+        for must in ("--ignore-config", "--no-cookies", "--no-cookies-from-browser", "--no-playlist", "--no-write-auto-subs"):
+            self.assertIn(must, args)
+        for never in ("--write-auto-subs", "--cookies", "--username", "--netrc"):
+            self.assertNotIn(never, args)
+        self.assertEqual(args[-2:], ["--", "https://www.youtube.com/watch?v=abcdefghijk"])
+
+    def test_a_playlist_is_listed_not_downloaded(self):
+        with self.assertRaises(core.ClipsError):
+            self.yt.fetch("https://www.youtube.com/playlist?list=PLx", self.d)
+        self.assertFalse(os.path.exists(os.path.join(self.d, "args.json")))
+        found = self.yt.listing("https://www.youtube.com/playlist?list=PLx")
+        self.assertEqual([(v["title"], v["seconds"]) for v in found], [("first", 60), ("second", 0)])
+
+    def test_failure_says_why_and_cancel_stops(self):
+        os.environ["FAKE_MODE"] = "fail"
+        with self.assertRaisesRegex(core.ClipsError, "private video"):
+            self.yt.fetch("https://youtu.be/abcdefghijk", self.d)
+        os.environ["FAKE_MODE"] = "hang"
+        stop = threading.Event()
+        threading.Timer(1.0, stop.set).start()
+        t = time.time()
+        with self.assertRaisesRegex(core.ClipsError, "Cancelled"):
+            self.yt.fetch("https://youtu.be/abcdefghijk", self.d, cancel=stop)
+        self.assertLess(time.time() - t, 20)
+
+    def test_update_only_with_a_matching_checksum(self):
+        exe = os.path.join(self.d, "yt-dlp.exe")
+        with open(exe, "wb") as f:
+            f.write(b"old")
+        os.environ["CLIPS_YTDLP"] = exe
+
+        def server(sums_for, served):
+            return lambda url, timeout: io.BytesIO(
+                ("%s  yt-dlp.exe\n" % hashlib.sha256(sums_for).hexdigest()).encode() if url.endswith("SUMS") else served)
+
+        def now():
+            with open(exe, "rb") as f:
+                return f.read()
+        with self.assertRaises(core.ClipsError):
+            self.yt.update(server(b"new", b"tampered"))
+        self.assertEqual(now(), b"old")
+        self.assertTrue(self.yt.update(server(b"new", b"new")))
+        self.assertEqual(now(), b"new")
+        self.assertFalse(self.yt.update(server(b"new", b"new")))
+
+
+FAKE = r'''import json, os, sys, time
+here = os.path.dirname(os.path.abspath(__file__))
+a = sys.argv[1:]
+if "-J" in a:
+    print(json.dumps({"entries": [{"id": "abcdefghijk", "title": "first", "duration": 60}, {"id": "bbbbbbbbbbb", "title": "second"}]}))
+    sys.exit(0)
+json.dump(a, open(os.path.join(here, "args.json"), "w"))
+mode = os.environ.get("FAKE_MODE")
+if mode == "fail":
+    print("ERROR: private video")
+    sys.exit(1)
+if mode == "hang":
+    time.sleep(60)
+folder = a[a.index("-P") + 1]
+video = os.path.join(folder, "a video [abcdefghijk].mp4")
+open(video, "w").close()
+open(video[:-4] + ".en.srt", "w").close()
+print("WARNING: something minor")
+print("clips-progress| 50%")
+print("clips-file|" + video)
+'''
 
 
 def tool(name):

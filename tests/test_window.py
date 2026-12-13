@@ -246,6 +246,43 @@ def child():
 
     real_end_to_end(w, root, pump, idle, check, fx, (real_measure, real_cut, real_popen), opened, d, boxes)
 
+    # Get from YouTube, with a stand-in for yt-dlp: nothing goes to the network
+    check("no network code is loaded until the button is used", "clips_youtube" not in sys.modules)
+    import test_clips
+    fake = os.path.join(d, "fake_ytdlp.py")
+    with open(fake, "w", encoding="utf-8") as f:
+        f.write(test_clips.FAKE)
+    os.environ["CLIPS_YTDLP"] = fake
+    fx_find = fx.find_ffmpeg
+    fx.find_ffmpeg = lambda name: os.path.join(d, name)
+    before = set(root.winfo_children())
+    w.youtube()
+    yw = [x for x in root.winfo_children() if x not in before][0]
+    pump(seconds=0.3)
+    yw.link.set("https://evil.example/watch?v=abcdefghijk")
+    yw.folder.set(os.path.join(d, "yt"))
+    b = len(boxes)
+    yw.go()
+    check("a link that is not YouTube is refused with a pop-up", boxes[b:] == ["YouTube"] and not yw.busy, boxes[b:])
+    yw.link.set("https://youtu.be/abcdefghijk")
+    yw.go()
+    pump(lambda: not yw.busy, 10)
+    pump(seconds=0.3)
+    check("a fetched video and its subtitles fill in the main window",
+          w.paths["video"].get().endswith("a video [abcdefghijk].mp4") and w.paths["subs"].get().endswith(".en.srt"),
+          (w.paths["video"].get(), w.paths["subs"].get()))
+    check("its clips would be saved beside it", os.path.join("clips", "a video [abcdefghijk]") in w.paths["out"].get(), w.paths["out"].get())
+    yw.link.set("https://www.youtube.com/playlist?list=PLx")
+    yw.go()
+    pump(lambda: not yw.busy, 10)
+    pump(seconds=0.3)
+    check("a playlist is listed with its videos unticked", len(yw.tree.get_children()) == 2 and not yw.ticked, yw.status.get())
+    yw.on_click(type("E", (), {"x": 20, "y": yw.tree.bbox("0", "#1")[1] + 5})())
+    check("ticking a video counts it", yw.ticked == {0}, yw.ticked)
+    yw.close()
+    fx.find_ffmpeg = fx_find
+    del os.environ["CLIPS_YTDLP"]
+
     # the one pop-up's safety: Escape and X are No, Enter presses the default (No for a question)
     cw.ThemedBox.wait = real_wait
     for label, act, want in (("Escape", lambda bx: bx.event_generate("<Escape>"), False),

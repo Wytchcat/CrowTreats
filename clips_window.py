@@ -4,6 +4,7 @@ import json
 import os
 import queue
 import subprocess
+import sys
 import threading
 import time
 import tkinter as tk
@@ -162,6 +163,8 @@ class ClipsWindow:
             ttk.Entry(files, textvariable=var).grid(row=r, column=1, sticky="ew", pady=2)
             ttk.Button(files, text="Choose...", command=lambda k=key, t=types: self.choose(k, t)).grid(
                 row=r, column=2, padx=(8, 0), pady=2)
+        ttk.Button(files, text="Get from YouTube...", command=self.youtube).grid(row=0, column=3, padx=(8, 0), pady=2)
+        ttk.Button(files, text="About", command=self.about).grid(row=len(rows) - 1, column=3, sticky="ew", padx=(8, 0), pady=2)
 
         opts = ttk.Frame(main, padding=(0, 8, 0, 0))
         opts.grid(row=1, column=0, sticky="ew")
@@ -269,6 +272,25 @@ class ClipsWindow:
             return
         for k, v in w.items():
             self.weights[k].set("%g" % v)
+
+    def youtube(self):
+        import clips_youtube_window        # only now is any network code loaded
+        clips_youtube_window.YouTubeWindow(self.root, self.fetched)
+
+    def fetched(self, video, subs):
+        self.paths["video"].set(os.path.normpath(video))
+        self.paths["subs"].set(os.path.normpath(subs) if subs else "")
+        self.paths["out"].set(os.path.join(os.path.dirname(os.path.normpath(video)), "clips",
+                                           os.path.splitext(os.path.basename(video))[0]))
+
+    def about(self):
+        here = os.path.dirname(os.path.abspath(__file__))
+        try:
+            with open(os.path.join(here, "..", "ABOUT.txt"), encoding="utf-8") as f:
+                text = f.read().strip()
+        except OSError:
+            text = "Clips (no AI): cut a long video into short vertical clips. No AI is used."
+        tell(self.root, "About Clips", text)
 
     # ---- jobs ----
     def _start(self, job, *args):
@@ -528,6 +550,7 @@ def clock(t):
 
 
 def main():
+    sys.modules.setdefault("clips_window", sys.modules[__name__])
     root = tk.Tk()
     if os.name == "nt":
         root.iconbitmap(default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "clips.ico"))

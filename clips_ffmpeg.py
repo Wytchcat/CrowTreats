@@ -12,8 +12,11 @@ CREATE_NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 
 
 def find_ffmpeg(name="ffmpeg"):
-    """In the folder CLIPS_FFMPEG_DIR names, if it is set; otherwise on the PATH."""
+    """In the folder CLIPS_FFMPEG_DIR names, if it is set; else the one installed beside the app; else on the PATH."""
     folder = os.environ.get("CLIPS_FFMPEG_DIR")
+    if not folder:
+        beside = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "ffmpeg", "bin")
+        folder = beside if os.path.isdir(beside) else None
     p = shutil.which(name, path=folder) if folder else shutil.which(name)
     if not p:
         raise core.ClipsError("%s was not found. Set CLIPS_FFMPEG_DIR to the folder that holds it, or put it on the PATH." % name)
