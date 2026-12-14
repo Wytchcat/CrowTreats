@@ -56,6 +56,7 @@ class MainActivity : AppCompatActivity() {
         button(R.id.suggest) { suggest() }
         button(R.id.cut) { cut() }
         button(R.id.cancel) { Jobs.cancel(this) }
+        button(R.id.licences) { Dialogs.licences(this) }
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) askNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -111,11 +112,39 @@ class MainActivity : AppCompatActivity() {
         }
         val quality = qualities[findViewById<Spinner>(R.id.quality).selectedItemPosition]
         val app = applicationContext
-        val folder = File(app.getExternalFilesDir(null) ?: app.filesDir, "downloads")
+        Jobs.run(app, getString(R.string.looking_up), { _ -> fetcher(app).callAttr("look", found.url, quality).toString() }) { result ->
+            result.onSuccess { offer(found.url, quality, JSONObject(it)) }.onFailure { Work.message = Jobs.why(it) }
+        }
+    }
+
+    private fun fetcher(app: android.content.Context): com.chaquo.python.PyObject {
+        Engine.get(app)
+        return com.chaquo.python.Python.getInstance().getModule("clips_fetch")
+    }
+
+    /** Say how long and how big before anything is downloaded. */
+    private fun offer(url: String, quality: String, found: JSONObject) {
+        val folder = File(getExternalFilesDir(null) ?: filesDir, "downloads").apply { mkdirs() }
+        val free = folder.usableSpace / 1_000_000
+        val size = found.getLong("bytes") / 1_000_000
+        if (size * 2 > free) {      // the video and its two parts exist side by side while it is put together
+            Dialogs.tell(this, getString(R.string.fetch_title), getString(R.string.fetch_no_room, size, free))
+            return
+        }
+        val lines = listOfNotNull(
+            found.getString("title"),
+            found.getInt("seconds").takeIf { it > 0 }?.let { getString(R.string.fetch_length, clock(it.toDouble())) },
+            if (size > 0) getString(R.string.fetch_size, size, free) else getString(R.string.fetch_size_unknown, free),
+        )
+        Dialogs.ask(this, getString(R.string.fetch_title), lines.joinToString("\n"), getString(R.string.fetch), getString(R.string.cancel)) {
+            download(url, quality, folder)
+        }
+    }
+
+    private fun download(url: String, quality: String, folder: File) {
+        val app = applicationContext
         Jobs.run(app, getString(R.string.looking_up), { listener ->
-            Engine.get(app)
-            com.chaquo.python.Python.getInstance().getModule("clips_fetch")
-                .callAttr("fetch", found.url, folder.absolutePath, quality, listener).toString()
+            fetcher(app).callAttr("fetch", url, folder.absolutePath, quality, listener).toString()
         }) { result ->
             result.onSuccess {
                 val got = JSONObject(it)

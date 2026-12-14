@@ -8,6 +8,14 @@
         <item name="android:textColor">#f1e9e2</item>
         <item name="android:statusBarColor">#1e1b19</item>
         <item name="android:navigationBarColor">#1e1b19</item>
+        <item name="alertDialogTheme">@style/Dialog</item>
+    </style>
+
+    <style name="Dialog" parent="Theme.AppCompat.Dialog.Alert">
+        <item name="colorAccent">#e8833a</item>
+        <item name="android:windowBackground">@drawable/dialog_back</item>
+        <item name="android:textColorPrimary">#f1e9e2</item>
+        <item name="android:textColorSecondary">#f1e9e2</item>
     </style>
 
     <style name="Accent" parent="Widget.AppCompat.Button.Colored">
