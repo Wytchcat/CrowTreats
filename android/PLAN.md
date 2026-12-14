@@ -1,6 +1,6 @@
 # Clips (no AI) for Android: plan
 
-Status: plan written 2026-12-14. Nothing built yet. Progress lines are in `PROGRESS.md`.
+Status: sessions 1 and 2 done (2026-12-14); see `PROGRESS.md`. Progress lines are in `PROGRESS.md`.
 
 ## What it is
 
@@ -24,7 +24,7 @@ Nothing here builds that, and nothing here blocks it: the phone app keeps its cl
 | Clip engine | **Reuse the Python core** (`clips_core.py`, and the ffmpeg-driving part of `clips_ffmpeg.py`) through **Chaquopy** | One set of logic and one set of tests for PC and phone, no drift. Chaquopy is MIT, ships Python 3.13, and has an official Gradle plugin. A Kotlin port was rejected: it would duplicate the logic and every later fix |
 | Fetching | yt-dlp, run **inside the same Chaquopy Python** (its plain-Python release, Unlicense) | Same version rule as the PC; no second Python on the phone |
 | ffmpeg | the Android ffmpeg builds that the `youtubedl-android` project publishes (its `ffmpeg` module, GPL v3) | Nobody publishes a small, current, libx264-capable ffmpeg for Android otherwise; that project also publishes how it builds it, so the source can be offered completely |
-| Decided in the first spike, not now | whether to take ffmpeg from that module or to use the whole `youtubedl-android` library for fetching too | The library bundles an older Python (3.8 in its README); yt-dlp now needs 3.10 or newer, so it may not run yt-dlp as it is. If its newest release does run current yt-dlp, it is the simpler fetcher. Test before choosing |
+| Fetcher and ffmpeg (decided by the spike, 2026-12-14) | yt-dlp runs in Chaquopy's Python 3.13; `youtubedl-android` is used only for its ffmpeg and the shared libraries that ffmpeg needs (its `ffmpeg` and `library` modules) | Tested on an Android 15 emulator: a lookup from inside the app gave 1080p, and every clip shape was cut, with and without captions. Without its `library` module ffmpeg does not start (libc++, expat missing). Cost: that module also carries an old Python the app does not use, to trim later |
 | Share-from-YouTube | `ACTION_SEND`, `text/plain` intent filter; pull the first YouTube link out of the shared text | The YouTube app shares title text plus the link |
 | Network code | one module only (`fetch/`), loaded when a fetch starts; the rest of the app declares no network use | Same rule as the PC. The manifest asks for `INTERNET`, and a test checks nothing outside `fetch/` touches the network |
 | Saving | `MediaStore` into `Movies/Clips` (no storage permission on Android 10+; the old permission only on 8 and 9) | Scoped storage; clips show up in the gallery and can be shared |
