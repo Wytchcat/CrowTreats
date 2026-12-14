@@ -65,10 +65,10 @@ def cut(video, picks_json, shape, out_dir, listener):
 
 
 def _lower_half(ff, path):
-    """One grey frame's middle half (where the captions sit), small, to see whether they were drawn."""
+    """One grey frame's lower half (where the captions sit), small, to see whether they were drawn."""
     raw = path + ".gray"
     rc, _, err = fx._run([ff, "-nostdin", "-y", "-v", "error", "-ss", "2", "-i", path, "-frames:v", "1",
-                          "-vf", "crop=iw:ih/2:0:ih/4,scale=270:240,format=gray", "-f", "rawvideo", raw])
+                          "-vf", "crop=iw:ih/2:0:ih/2,scale=270:240,format=gray", "-f", "rawvideo", raw])
     if rc != 0:
         raise core.ClipsError("frame: " + err[-300:])
     with open(raw, "rb") as f:
