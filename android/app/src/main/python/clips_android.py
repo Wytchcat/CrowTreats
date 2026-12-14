@@ -1,9 +1,14 @@
 """The phone side of the clip engine: points the PC tool's own modules at the phone's ffmpeg. No network."""
+import json
 import os
+import threading
 import time
 
 import clips_core as core
 import clips_ffmpeg as fx
+
+CANCEL = threading.Event()
+_cues = []
 
 
 def setup(native_dir, lib_path, bin_dir):
@@ -16,6 +21,45 @@ def setup(native_dir, lib_path, bin_dir):
         os.symlink(os.path.join(native_dir, "lib%s.so" % name), link)
     os.environ["CLIPS_FFMPEG_DIR"] = bin_dir
     os.environ["LD_LIBRARY_PATH"] = lib_path
+
+
+def start_job():
+    CANCEL.clear()
+
+
+def cancel():
+    CANCEL.set()
+
+
+def suggest(video, subs, listener):
+    """Measure the video and return up to 20 suggestions, as JSON. listener.progress(done, of, what)."""
+    global _cues
+    m = fx.measure(video, cancel=CANCEL, progress=lambda done, of, what: listener.progress(float(done), float(of), what))
+    cues, hint_times, hint_words, chat, notes = fx.load_inputs(video, m, subs or None, cancel=CANCEL)
+    found = core.suggest(m, count=100000, hint_times=hint_times, hint_words=hint_words, chat=chat, cues=cues)
+    if not found:
+        raise core.ClipsError("Nothing to clip: no stretch fits the length range.")
+    _cues = cues
+    return json.dumps({"notes": notes, "clips": [{"start": c["start"], "end": c["end"], "why": c["why"]} for c in core.distinct(found, 20)]})
+
+
+def cut(video, picks_json, shape, out_dir, listener):
+    """Cut the ticked suggestions into out_dir; returns the file names as JSON."""
+    picks = json.loads(picks_json)
+    listener.progress(0.0, float(len(picks)), "Cutting clip 1 of %d" % len(picks))
+    made, _ = fx.cut_clips(video, out_dir, picks, cues=_cues, reframe=shape, overwrite=True, cancel=CANCEL,
+                           progress=lambda i, n: listener.progress(float(i), float(n), "Cut %d of %d" % (i, n)))
+    return json.dumps(made)
+
+
+def make_test_video(path, seconds=100):
+    """For the on-device tests only: moving picture, a tone with a pause every 7 seconds."""
+    rc, _, err = fx._run([fx.find_ffmpeg(), "-nostdin", "-y", "-v", "error", "-f", "lavfi", "-i",
+                          "testsrc2=size=640x360:rate=25:duration=%d" % seconds, "-f", "lavfi", "-i", "sine=frequency=440:duration=%d" % seconds,
+                          "-af", "volume='if(lt(mod(t,7),1),0,1)':eval=frame", "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac",
+                          "-shortest", path])
+    if rc != 0:
+        raise core.ClipsError("test video: " + err[-500:])
 
 
 def self_test(work):
