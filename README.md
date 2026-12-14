@@ -1,6 +1,6 @@
 # Clips tool (no AI)
 
-Cuts a long local video into short vertical (9:16) clips. Standard-library Python plus ffmpeg. No AI model, no network code, never posts anything, never touches the original.
+Cuts a long local video into short vertical (9:16) clips. No AI model. The clip cutting is fully offline; only the optional "Get from YouTube..." button uses the internet. It never posts anything and never touches the original video.
 
     Clips.pyw                                        # double-click: opens the window, no console
     python clips_window.py                          # the window: pick a video, Suggest clips, Watch, tick, Cut ticked
@@ -9,9 +9,24 @@ Cuts a long local video into short vertical (9:16) clips. Standard-library Pytho
     options: --preset {high energy,talk and speech,quiet and story,everything} --weights file.json
              --min-len 20 --max-len 60 --spread --subs a.srt --hints h.txt --chat chat.csv --reframe {blur,crop,stack} --overwrite
 
+## Install (Windows, the easy way)
+
+1. Get `ClipsSetup.exe` and the `source-offer` folder that comes with it (they are sent together).
+2. Double-click `ClipsSetup.exe`. If Windows shows "Windows protected your PC", click **More info**, then **Run anyway**
+   (the file is not code-signed).
+3. Follow the setup window. It installs for you only, needs no administrator and changes nothing else on the PC.
+4. Open **Clips (no AI)** from the desktop icon or the Start menu.
+5. Press **Get from YouTube...** and paste a video link, or choose a video file already on the PC.
+6. Press **Suggest clips**, press **Watch** to preview, tick the clips you want, then press **Cut ticked**. The clips are
+   saved in a `clips` folder beside the video, and the folder opens when they are done.
+7. To remove it: Windows Settings, Apps, **Clips (no AI)**, Uninstall.
+
+Only fetch videos you own or have permission to use. A 2-hour 4K video takes about 25 minutes to measure and about
+20 minutes to cut 20 clips on an ordinary laptop.
+
 ## Getting videos from YouTube
 
-The tool has no network code; get your own copy of the video first.
+Cutting never uses the internet. Get a copy of the video first, either with the "Get from YouTube..." button (below) or:
 - The video's owner, signed in: YouTube Studio's Download (720p or 360p), or Google Takeout (takeout.google.com,
   YouTube, videos) for many at once. Check the quality on one first.
 - Subtitle files can be downloaded from YouTube Studio. YouTube's automatic captions are made by speech AI, so decide
@@ -31,7 +46,7 @@ ffmpeg (with ffprobe) must be on the PATH, or set the environment variable `CLIP
 Captions come only from an existing subtitle track or `--subs`; with none, no captions are made.
 Tests: `python tests/test_clips.py` (35; the real-ffmpeg ones skip if ffmpeg is missing) and
 `python tests/test_window.py` (Windows only; runs on a hidden desktop, so nothing shows on screen).
-Not yet built: ffmpeg packaging for a client (the usual Windows builds are GPL), sound-repeat matching.
+Not yet built: sound-repeat matching.
 Source of the plan: Smithy proposal 2026-12-02 (standalone, no AI), decisions in Proposal 6/3 of Othos main.
 
 ## Installer for another computer
