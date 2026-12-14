@@ -1,10 +1,18 @@
 Parts of this app and their licences
 
 yt-dlp 2026.12.12 (fetches from YouTube): Unlicense, public domain. github.com/yt-dlp/yt-dlp
-FFmpeg (reads and cuts video), packed by youtubedl-android 0.18.1: GNU GPL version 3, full text below.
-  github.com/yausername/youtubedl-android and ffmpeg.org
+FFmpeg 8.1.4 (reads and cuts video): GNU LGPL version 2.1 or later, full text below. ffmpeg.org
+  Built from unchanged source, without any GPL part. It contains FriBidi 1.0.18 (LGPL 2.1 or later,
+  github.com/fribidi/fribidi), FreeType 2.14.3 (FreeType Licence, freetype.org; this software is based in part on the
+  work of the FreeType Team), HarfBuzz 15.2.0 (MIT style, harfbuzz.org) and libass 0.17.5 (ISC, github.com/libass/libass).
 Chaquopy 17.2.0 (runs Python in the app): MIT. chaquo.com/chaquopy
 Python 3.13: Python Software Foundation Licence. python.org/psf/license
 AndroidX libraries and the Kotlin library: Apache License 2.0, full text below.
+
+Source code of ffmpeg and the libraries inside it
+The exact source archives, and the script that builds them (android/ffmpeg/build.sh, which you may change and run to
+put your own build in the app), are offered with this app. For at least three years after you received it, the person
+or business that gave it to you will give you a copy on request, for no more than the cost of sending it. The script
+and the archives' fingerprints are at github.com/Wytchcat/CrowTreats, and the archives are at the addresses there.
 
 The app uses no AI.

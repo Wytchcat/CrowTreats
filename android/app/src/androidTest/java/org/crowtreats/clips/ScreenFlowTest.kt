@@ -58,7 +58,7 @@ class ScreenFlowTest {
                     android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI, arrayOf("_id", "_size"),
                     "_display_name=?", arrayOf(name), "date_added DESC",
                 )!!.use { c ->
-                    assertTrue("$name is in the phone's videos", c.moveToFirst() && c.getLong(1) > 100_000)
+                    assertTrue("$name is in the phone's videos (rows ${c.count}, size ${if (c.moveToFirst()) c.getLong(1) else -1})", c.moveToFirst() && c.getLong(1) > 100_000)
                     saved = Uri.withAppendedPath(android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI, c.getLong(0).toString())
                 }
             }

@@ -17,7 +17,7 @@ android {
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }     // phones, and the emulator
     }
 
-    // ffmpeg is shipped as native-library files that must be unpacked to be run
+    // ffmpeg is shipped as native-library files that must be unpacked to be run; they are built by ../ffmpeg/build.sh
     packaging { jniLibs { useLegacyPackaging = true } }
     buildTypes {
         release {
@@ -44,10 +44,16 @@ chaquopy {
 }
 
 dependencies {
-    implementation("io.github.junkfood02.youtubedl-android:ffmpeg:0.18.1")     // GPL v3; only its ffmpeg is used
-    implementation("io.github.junkfood02.youtubedl-android:library:0.18.1")    // for the shared libraries ffmpeg needs (libc++, expat, ...)
     implementation("androidx.appcompat:appcompat:1.8.0")
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
+}
+
+// without the built ffmpeg the app would install and then fail at the first video
+tasks.named("preBuild") {
+    doFirst {
+        for (abi in listOf("arm64-v8a", "x86_64")) for (name in listOf("libffmpeg.so", "libffprobe.so"))
+            require(file("src/main/jniLibs/$abi/$name").isFile) { "Build ffmpeg first: see android/ffmpeg/build.sh" }
+    }
 }

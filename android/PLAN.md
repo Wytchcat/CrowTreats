@@ -62,21 +62,15 @@ Nothing here builds that, and nothing here blocks it: the phone app keeps its cl
 - The Share intent is tested with a fake share (`adb shell am start -a android.intent.action.SEND ...`), and the link extraction has unit tests (title text plus link, a link alone, no link, a playlist link).
 - Nothing flashes or strobes; any emulator run is headless or on its own window, never looped on the user's screen.
 
-## ffmpeg and source code (settle before the app goes to anyone)
+## ffmpeg and source code (settled Dec 14: built from source, LGPL only)
 
-Checked Dec 14. The PC installer does not carry ffmpeg; the Android app does. Its APK packs `libffmpeg.zip.so`
-(178 files, mostly shared libraries, some of them GPL) from `io.github.junkfood02.youtubedl-android` 0.18.1. Those are
-**prebuilt Termux packages** (their paths are inside the files, FFmpeg says 7.1.1, and upstream's `BUILD_FFMPEG.md`
-says so), so whoever hands out the APK owes the source for each. Upstream supplies no matching source set, and nothing
-in the files says which Termux recipe revision built each one.
-
-Ways forward, not yet chosen:
-1. **The app fetches those libraries itself on first run** (from Maven Central, pinned hash), as the PC installer
-   does. Least work. Still to prove: that Android lets the app load them that way; the small ffmpeg/ffprobe programs
-   and the `library` module's files would still be in the APK and need their source.
-2. **Build ffmpeg ourselves** with only what the app uses (H.264 encoding and captions). Complete source and a much
-   smaller app; needs the Android NDK (a download) and more work.
-3. Collect the Termux recipes and sources for every packed library. Much work, and the match cannot be proved.
+The app ships its own ffmpeg and ffprobe (`android/ffmpeg/build.sh`), built from unchanged official source with only
+LGPL parts: FreeType, HarfBuzz, FriBidi and libass for captions, the phone's hardware H.264 encoder (mediacodec, run in
+its async mode) in place of x264, and a Gaussian blur in place of the PC's box blur. No GPL libraries are packed.
+The `youtubedl-android` ffmpeg is no longer used. The five source archives go with every APK
+(`Documents\clips-sample\source-offer\android-ffmpeg`, checksums in `ffmpeg/sources.sha256`).
+Tested on the virtual phone (x86_64 build): 6 of 6, captions drawn in all three shapes. The arm64 build compiled but has
+not run on a phone yet.
 
 ## Later: sign-in and live streams on the phone
 

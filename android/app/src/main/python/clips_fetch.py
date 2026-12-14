@@ -10,9 +10,9 @@ import clips_android as engine
 import clips_core as core
 
 FORMATS = {  # H.264 and AAC first: every phone can play them and they decode fastest
-    "1080p": "bv*[height<=1080][vcodec^=avc]+ba[acodec^=mp4a]/bv*[height<=1080]+ba/b[height<=1080]",
-    "720p": "bv*[height<=720][vcodec^=avc]+ba[acodec^=mp4a]/bv*[height<=720]+ba/b[height<=720]",
-    "best": "bv*+ba/b",
+    "1080p": "bv*[height<=1080][vcodec^=avc]+ba[acodec^=mp4a]/bv*[height<=1080][vcodec!^=av01]+ba/b[height<=1080]",
+    "720p": "bv*[height<=720][vcodec^=avc]+ba[acodec^=mp4a]/bv*[height<=720][vcodec!^=av01]+ba/b[height<=720]",
+    "best": "bv*[vcodec!^=av01]+ba/b",      # AV1 is left out: this ffmpeg cannot read it without a helper library
 }
 
 
