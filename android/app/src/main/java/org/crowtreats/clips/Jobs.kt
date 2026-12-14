@@ -43,7 +43,7 @@ object Jobs {
             }
             main.post {
                 state = State(false, "", 0.0, 0.0)
-                app.stopService(Intent(app, JobService::class.java))
+                if (!Recorder.running) app.stopService(Intent(app, JobService::class.java))
                 pending = { done(result) }
                 onChange?.invoke()
             }

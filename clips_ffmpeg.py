@@ -180,6 +180,62 @@ def watch_command(path, start=None, length=None, title="Clip"):
     return [find_ffmpeg("ffplay"), "-autoexit", "-loglevel", "error", "-y", "600", "-window_title", title] + part + ["-i", path]
 
 
+# ---- the parts of a live recording (the recording itself is in the network modules) ----
+def size_of(work):
+    total = 0
+    for name in os.listdir(work):
+        try:
+            total += os.path.getsize(os.path.join(work, name))
+        except OSError:
+            pass
+    return total
+
+
+def join_parts(work, label):
+    """What has been recorded so far, as one playable file beside the work folder. Works while recording goes on:
+    the parts are only read. label is 'so far' or 'recorded'."""
+    parts = {}
+    for name in sorted(os.listdir(work)):
+        full = os.path.join(work, name)
+        plain = name[:-5] if name.endswith(".part") else name
+        stem, ext = os.path.splitext(plain)
+        if "-Frag" in name or ext.lower() not in (".mp4", ".m4a", ".webm") or not os.path.getsize(full):
+            continue
+        front, dot, fmt = stem.rpartition(".f")
+        key = fmt if dot and fmt.split("-")[0].isdigit() else ""
+        if key not in parts or not name.endswith(".part"):
+            parts[key] = (full, front if key else stem)
+    nothing = core.ClipsError("Nothing usable has been recorded yet. Wait a little and try again.")
+    if not parts:
+        raise nothing
+    chosen = [parts[""]] if "" in parts else [parts[k] for k in sorted(parts)][:2]      # a finished file, else video and audio
+    title = chosen[0][1]
+    n = 1
+    while True:
+        out = os.path.join(os.path.dirname(work), "%s (%s %d).mp4" % (title, label, n))
+        if not os.path.exists(out):
+            break
+        n += 1
+    if label == "recorded" and "" in parts and not chosen[0][0].endswith(".part"):      # ended by itself: move, don't double it
+        os.replace(chosen[0][0], out)
+        if not os.listdir(work):
+            os.rmdir(work)
+        return out
+    cmd = [find_ffmpeg("ffmpeg"), "-nostdin", "-y", "-v", "error"]
+    for full, _ in chosen:
+        cmd += ["-i", full]
+    for i in range(len(chosen)):
+        cmd += ["-map", "%d:v?" % i, "-map", "%d:a?" % i]
+    tmp = out + ".tmp.mp4"
+    r = subprocess.run(cmd + ["-c", "copy", "-shortest", tmp], capture_output=True, creationflags=CREATE_NO_WINDOW)
+    if r.returncode or not os.path.isfile(tmp) or not os.path.getsize(tmp):
+        if os.path.exists(tmp):
+            os.remove(tmp)
+        raise nothing
+    os.replace(tmp, out)
+    return out
+
+
 # ---- building the cut command (pure, tested without running) ----
 def _esc_filter_path(p):
     return p.replace("\\", "/").replace(":", "\\:").replace("'", "\\'")

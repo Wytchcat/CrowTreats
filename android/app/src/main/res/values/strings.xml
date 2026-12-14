@@ -70,4 +70,14 @@
     <string name="fetched_all">Fetched %1$d videos. The last one is open; the others are under Fetched videos.</string>
     <string name="fetched_title">Fetched videos</string>
     <string name="fetched_none">Nothing has been fetched yet.</string>
+    <string name="live_title">Live stream</string>
+    <string name="live_text">This stream is live now. Record it from the start, until it ends or you stop it? Android may end a recording after about six hours.</string>
+    <string name="record">Record</string>
+    <string name="one_recording">A recording is already running. Stop it first.</string>
+    <string name="recording_live">LIVE, still recording: %1$d MB so far.</string>
+    <string name="saving_recording">Saving the recording… %1$d MB.</string>
+    <string name="stop_recording">Stop recording</string>
+    <string name="so_far">Use what\'s recorded so far</string>
+    <string name="recorded">Recording saved. Tap Suggest clips.</string>
+    <string name="only_live">Those are live streams. Fetch one on its own to record it.</string>
 </resources>

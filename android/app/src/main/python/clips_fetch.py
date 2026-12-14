@@ -6,13 +6,17 @@ import importlib
 import json
 import os
 import re
+import shutil
 import sys
+import threading
+import time
 import urllib.request
 import zipfile
 import zipimport
 
 import clips_android as engine
 import clips_core as core
+import clips_ffmpeg as fx
 
 RELEASE = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/"
 LIMIT = 40_000_000          # the plain-Python release is a few MB
@@ -111,9 +115,10 @@ FORMATS = {  # H.264 and AAC first: every phone can play them and they decode fa
 }
 
 
+STOP = threading.Event()       # ends a live recording; what was recorded is kept
+LOW_DISK = 10 ** 9             # a recording stops by itself before the phone is full
 _looked = {}      # (url, quality) -> what look() found, so fetching does not ask YouTube twice
-LIVE = {"is_live": "That stream is still live. Fetch it after it ends.",
-        "is_upcoming": "That stream has not started yet."}
+LIVE = {"is_upcoming": "That stream has not started yet."}
 
 
 def _size(info):
@@ -158,7 +163,8 @@ def listing(url):
 
 
 def look(url, quality):
-    """What fetching would get, without downloading: JSON {title, seconds, bytes}. A live stream is refused."""
+    """What fetching would get, without downloading: JSON {title, seconds, bytes, live}. A stream that has not
+    started is refused; one that is live now is recorded, not fetched."""
     opts = {"format": FORMATS[quality], "noplaylist": True, "quiet": True, "cachedir": False}
     try:
         with yt_dlp.YoutubeDL(opts) as ydl:
@@ -169,7 +175,58 @@ def look(url, quality):
         raise core.ClipsError(LIVE[info["live_status"]])
     _looked.clear()
     _looked[(url, quality)] = info
-    return json.dumps({"title": info.get("title") or "", "seconds": int(info.get("duration") or 0), "bytes": _size(info)})
+    live = info.get("live_status") == "is_live"
+    if live:
+        _looked.clear()
+    return json.dumps({"title": info.get("title") or "", "seconds": int(info.get("duration") or 0), "bytes": _size(info),
+                       "live": live})
+
+
+def live_folder(url, folder):
+    """A new folder of its own for one recording."""
+    video = re.fullmatch(r"https://www\.youtube\.com/watch\?v=([A-Za-z0-9_-]{11})", url).group(1)
+    work = os.path.join(folder, "live-%s-%s" % (video, time.strftime("%Y%m%d-%H%M%S")))
+    os.makedirs(work, exist_ok=True)
+    return work
+
+
+def stop_recording():
+    STOP.set()
+
+
+def so_far(work):
+    """A playable copy of what is recorded, while the recording goes on."""
+    return fx.join_parts(work, "so far")
+
+
+def record(url, work, listener):
+    """Record a stream that is live now, from its start, until it ends or stop_recording is called.
+    Returns JSON {video, problem}."""
+    STOP.clear()
+
+    def hook(d):
+        if shutil.disk_usage(work).free < LOW_DISK:
+            STOP.set()
+        if STOP.is_set():
+            raise yt_dlp.utils.DownloadCancelled("Stopped.")
+        listener.progress(float(fx.size_of(work)), 0.0, "")
+
+    opts = {
+        "format": "bv*[height<=1080][ext=mp4]+ba[ext=m4a]/b[height<=1080]", "live_from_start": True, "noplaylist": True,
+        "quiet": True, "noprogress": True, "cachedir": False,
+        "outtmpl": os.path.join(work, "%(title).80B [%(id)s].%(ext)s"),
+        "ffmpeg_location": os.environ["CLIPS_FFMPEG_DIR"], "progress_hooks": [hook],
+    }
+    problem = ""
+    try:
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            ydl.download([url])
+    except Exception as e:
+        if not STOP.is_set():
+            if not fx.size_of(work):
+                raise _explain(e)
+            problem = "The recording ended early: %s" % str(e).replace("ERROR: ", "")[-200:]
+    return json.dumps({"video": fx.join_parts(work, "recorded"), "problem": problem})
 
 
 def fetch(url, folder, quality, listener):

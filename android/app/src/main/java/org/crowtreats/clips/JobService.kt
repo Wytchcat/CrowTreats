@@ -38,6 +38,7 @@ class JobService : Service() {
 
     override fun onTimeout(startId: Int, fgsType: Int) {
         Jobs.cancel(this)
+        Recorder.stop()
         stopSelf()
     }
 }

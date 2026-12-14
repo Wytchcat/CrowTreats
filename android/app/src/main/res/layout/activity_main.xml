@@ -68,6 +68,24 @@
             android:layout_height="wrap_content"
             android:text="@string/fetched_title" />
 
+        <LinearLayout
+            android:id="@+id/recording"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/recordingStatus"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textColor="#e8833a"
+                android:textSize="16sp" />
+
+            <Button android:id="@+id/stopRecording" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/stop_recording" />
+            <Button android:id="@+id/soFar" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/so_far" />
+        </LinearLayout>
+
         <TextView
             android:id="@+id/videoName"
             android:layout_width="match_parent"
