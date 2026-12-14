@@ -35,6 +35,8 @@ window test 0 failed).
 4. Update android\PLAN.md and PROGRESS.md; copy the five .tar.xz sources to
    Documents\clips-sample\source-offer\android-ffmpeg (they go with the APK).
 5. Commit, PR into main, merge if every test passes. This repository is the clips tool's only home.
+   Every new GitHub release must carry both ClipsSetup.exe and CrowTreats.apk (with the ffmpeg source archives), or
+   one of the README's "latest" download links breaks.
 6. Later: yt-dlp update on the phone, battery and storage warnings, real fetch retest, real phone test, Android
    sign-in and live recording (needs your decision), the AI add-on after the client approves it.
 

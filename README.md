@@ -9,6 +9,17 @@ Cuts a long local video into short vertical (9:16) clips. No AI model. The clip 
     options: --preset {high energy,talk and speech,quiet and story,everything} --weights file.json
              --min-len 20 --max-len 60 --spread --subs a.srt --hints h.txt --chat chat.csv --reframe {blur,crop,stack} --overwrite
 
+## Install on an Android phone
+
+1. On the phone, open **[Download CrowTreats.apk](https://github.com/Wytchcat/CrowTreats/releases/latest/download/CrowTreats.apk)**.
+2. Open the downloaded file. Android asks you to allow installing apps from your browser: allow it, then tap **Install**.
+   If Play Protect warns that the app is unknown, choose **More details**, then **Install anyway** (it is not from the
+   Play Store).
+3. Open **Clips (no AI)**. It needs Android 8 or newer on a 64-bit (arm64) phone, which nearly all current phones are.
+
+It has been tried on a virtual phone only, not yet on a real one. The app includes ffmpeg (LGPL); its source code is
+attached to the same release, and `android/ffmpeg/build.sh` is how it is built.
+
 ## Install (Windows, the easy way)
 
 1. **[Download ClipsSetup.exe](https://github.com/Wytchcat/CrowTreats/releases/latest/download/ClipsSetup.exe)**. No
