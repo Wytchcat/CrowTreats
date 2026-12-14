@@ -1,13 +1,108 @@
 """Get a YouTube video with yt-dlp. The only module in the app that uses the network.
 No cookies, no logins, one video at a time, subtitles only if the creator uploaded them."""
 import glob
+import hashlib
+import importlib
 import json
 import os
-
-import yt_dlp
+import re
+import sys
+import urllib.request
+import zipfile
+import zipimport
 
 import clips_android as engine
 import clips_core as core
+
+RELEASE = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/"
+LIMIT = 40_000_000          # the plain-Python release is a few MB
+
+
+def _updated_path():
+    """Where the app keeps a newer yt-dlp it downloaded: in its own private folder."""
+    return os.path.join(os.path.dirname(os.environ["CLIPS_FFMPEG_DIR"]), "ytdlp", "yt-dlp")
+
+
+def _numbers(version):
+    return tuple(int(n) for n in re.findall(r"\d+", version))
+
+
+def _zip_version(path):
+    with zipfile.ZipFile(path) as z:
+        return re.search(r"__version__\s*=\s*'([^']+)'", z.read("yt_dlp/version.py").decode()).group(1)
+
+
+def _forget(path):
+    """Drop every loaded part of yt-dlp, so the next import reads it afresh."""
+    for name in [n for n in sys.modules if n == "yt_dlp" or n.startswith("yt_dlp.")]:
+        del sys.modules[name]
+    while path in sys.path:
+        sys.path.remove(path)
+    sys.path_importer_cache.pop(path, None)
+    zipimport._zip_directory_cache.pop(path, None)
+    importlib.invalidate_caches()
+
+
+def _load():
+    """The yt-dlp downloaded later, if it is there and newer than the one inside the app; else the app's own."""
+    path = _updated_path()
+    _forget(path)
+    import yt_dlp
+    if os.path.isfile(path):
+        try:
+            if _numbers(_zip_version(path)) > _numbers(yt_dlp.version.__version__):
+                _forget(path)
+                sys.path.insert(0, path)
+                import yt_dlp
+        except Exception:            # a damaged file must not stop fetching: fall back to the app's own
+            _forget(path)
+            os.remove(path)
+            import yt_dlp
+    return yt_dlp
+
+
+yt_dlp = _load()
+
+
+def version():
+    return yt_dlp.version.__version__
+
+
+def update(open_url=urllib.request.urlopen):
+    """Download the official newest yt-dlp and use it only if its published SHA-256 matches. Returns JSON
+    {version, changed}."""
+    global yt_dlp
+    path = _updated_path()
+
+    def get(name):
+        with open_url(RELEASE + name, timeout=60) as r:
+            data = r.read(LIMIT + 1)
+        if len(data) > LIMIT:
+            raise core.ClipsError("yt-dlp could not be updated: the download is far bigger than expected.")
+        return data
+    before = version()
+    try:
+        sums = dict(reversed(x.split()) for x in get("SHA2-256SUMS").decode("ascii").splitlines() if len(x.split()) == 2)
+        want = sums["yt-dlp"].lower()
+        if os.path.isfile(path):
+            with open(path, "rb") as f:
+                if hashlib.sha256(f.read()).hexdigest() == want:
+                    return json.dumps({"version": before, "changed": False})
+        data = get("yt-dlp")
+        if hashlib.sha256(data).hexdigest() != want:
+            raise core.ClipsError("The download did not match its published checksum, so yt-dlp was not changed.")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path + ".new", "wb") as f:
+            f.write(data)
+        if _numbers(_zip_version(path + ".new")) <= _numbers(before):
+            os.remove(path + ".new")
+            return json.dumps({"version": before, "changed": False})
+        os.replace(path + ".new", path)
+    except (OSError, KeyError, ValueError, AttributeError, zipfile.BadZipFile) as e:
+        raise core.ClipsError("yt-dlp could not be updated: %s" % e)
+    yt_dlp = _load()
+    _looked.clear()
+    return json.dumps({"version": version(), "changed": True})
 
 FORMATS = {  # H.264 and AAC first: every phone can play them and they decode fastest
     "1080p": "bv*[height<=1080][vcodec^=avc]+ba[acodec^=mp4a]/bv*[height<=1080][vcodec!^=av01]+ba/b[height<=1080]",
