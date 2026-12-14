@@ -61,6 +61,13 @@
             android:layout_height="wrap_content"
             android:text="@string/pick" />
 
+        <Button
+            android:id="@+id/fetched"
+            style="?android:attr/borderlessButtonStyle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/fetched_title" />
+
         <TextView
             android:id="@+id/videoName"
             android:layout_width="match_parent"

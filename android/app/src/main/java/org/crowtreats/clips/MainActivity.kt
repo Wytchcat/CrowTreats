@@ -46,6 +46,7 @@ class MainActivity : AppCompatActivity() {
 
     private enum class FileKind { SUBS, HINTS, CHAT, WEIGHTS }
     private var fileWanted = FileKind.SUBS
+    private val GB_PER_HOUR = mapOf("1080p" to 2, "720p" to 1, "best" to 6)     // rough, for the warning before a batch
     private val shapes = listOf("blur", "crop", "stack")
     private val qualities = listOf("1080p", "720p", "best")
 
@@ -60,6 +61,7 @@ class MainActivity : AppCompatActivity() {
         spinner(R.id.shape, listOf(getString(R.string.shape_blur), getString(R.string.shape_crop), getString(R.string.shape_stack)))
         button(R.id.fetch) { fetch() }
         button(R.id.pick) { pickVideo.launch("video/*") }
+        button(R.id.fetched) { fetched() }
         button(R.id.suggest) { suggest() }
         button(R.id.cut) { cut() }
         button(R.id.cancel) { Jobs.cancel(this) }
@@ -156,7 +158,6 @@ class MainActivity : AppCompatActivity() {
         val link = findViewById<EditText>(R.id.link)
         when {
             found == null -> Work.message = getString(R.string.not_youtube)
-            found.kind == SharedLink.Kind.LIST -> Work.message = getString(R.string.one_video_please)
             else -> {
                 link.setText(found.url)
                 Work.message = getString(R.string.got_link)
@@ -166,15 +167,96 @@ class MainActivity : AppCompatActivity() {
 
     private fun fetch() {
         val found = SharedLink.find(findViewById<EditText>(R.id.link).text.toString().trim())
-        if (found == null || found.kind != SharedLink.Kind.VIDEO) {
-            Work.message = getString(if (found == null) R.string.not_youtube else R.string.one_video_please)
+        if (found == null) {
+            Work.message = getString(R.string.not_youtube)
             draw()
+            return
+        }
+        if (found.kind == SharedLink.Kind.LIST) {
+            listVideos(found.url)
             return
         }
         val quality = qualities[findViewById<Spinner>(R.id.quality).selectedItemPosition]
         val app = applicationContext
         Jobs.run(app, getString(R.string.looking_up), { _ -> fetcher(app).callAttr("look", found.url, quality).toString() }) { result ->
             result.onSuccess { offer(found.url, quality, JSONObject(it)) }.onFailure { Work.message = Jobs.why(it) }
+        }
+    }
+
+    private class Listed(val url: String, val title: String, val seconds: Int)
+
+    private fun listVideos(url: String) {
+        val app = applicationContext
+        Jobs.run(app, getString(R.string.looking_up), { _ -> fetcher(app).callAttr("listing", url).toString() }) { result ->
+            result.onSuccess {
+                val a = JSONArray(it)
+                choose((0 until a.length()).map { i -> a.getJSONObject(i).let { v -> Listed(v.getString("url"), v.getString("title"), v.getInt("seconds")) } })
+            }.onFailure { Work.message = Jobs.why(it) }
+        }
+    }
+
+    /** Tick the videos of a playlist or channel, then say how big the lot roughly is before anything is downloaded. */
+    private fun choose(videos: List<Listed>) {
+        val quality = qualities[findViewById<Spinner>(R.id.quality).selectedItemPosition]
+        val names = videos.map { if (it.seconds > 0) "${it.title}  (${clock(it.seconds.toDouble())})" else it.title }
+        Dialogs.pick(this, getString(R.string.pick_videos, videos.size), names, getString(R.string.fetch), getString(R.string.cancel)) { ticked ->
+            if (ticked.isEmpty()) {
+                Work.message = getString(R.string.tick_videos)
+                draw()
+                return@pick
+            }
+            val picks = ticked.map { videos[it] }
+            val gb = picks.sumOf { it.seconds } / 3600.0 * (GB_PER_HOUR[quality] ?: 2)
+            val folder = downloads()
+            val free = folder.usableSpace / 1_000_000_000.0
+            if (gb * 2 > free) {
+                Dialogs.tell(this, getString(R.string.space_title), getString(R.string.batch_no_room, gb, free))
+                return@pick
+            }
+            val lines = listOfNotNull(Phone.lowBattery(this)?.let { getString(R.string.battery_text, it) },
+                getString(R.string.batch_size, picks.size, gb, free))
+            Dialogs.ask(this, getString(R.string.fetch_title), lines.joinToString("\n"), getString(R.string.fetch), getString(R.string.cancel)) {
+                downloadAll(picks.map { it.url }, quality, folder)
+            }
+        }
+    }
+
+    /** One after another; the last one is opened. What was already fetched stays if a later one fails. */
+    private fun downloadAll(urls: List<String>, quality: String, folder: File) {
+        val app = applicationContext
+        Jobs.run(app, getString(R.string.looking_up), { listener ->
+            var last = ""
+            urls.forEachIndexed { n, url ->
+                fetcher(app).callAttr("look", url, quality)
+                val head = app.getString(R.string.video_of, n + 1, urls.size)
+                last = fetcher(app).callAttr("fetch", url, folder.absolutePath, quality,
+                    Jobs.Listener { d, o, w -> listener.progress(d, o, "$head $w") }).toString()
+            }
+            last
+        }) { result ->
+            result.onSuccess {
+                val got = JSONObject(it)
+                load(File(got.getString("video")), got.getString("subs"), got.getString("title"))
+                Work.message = getString(R.string.fetched_all, urls.size)
+            }.onFailure { Work.message = Jobs.why(it) }
+        }
+    }
+
+    private fun downloads() = File(getExternalFilesDir(null) ?: filesDir, "downloads").apply { mkdirs() }
+
+    /** Videos fetched earlier, to open one again. */
+    private fun fetched() {
+        val videos = downloads().listFiles { f -> f.extension.lowercase() in setOf("mp4", "mkv", "webm") }
+            ?.sortedByDescending { it.lastModified() }.orEmpty()
+        if (videos.isEmpty()) {
+            Dialogs.tell(this, getString(R.string.fetched_title), getString(R.string.fetched_none))
+            return
+        }
+        Dialogs.one(this, getString(R.string.fetched_title), videos.map { it.nameWithoutExtension }, getString(R.string.cancel)) { i ->
+            val video = videos[i]
+            val subs = downloads().listFiles { f -> f.name.startsWith(video.nameWithoutExtension + ".") && f.extension == "srt" }
+            load(video, subs?.minByOrNull { it.name }?.absolutePath ?: "", video.nameWithoutExtension)
+            draw()
         }
     }
 
@@ -212,7 +294,7 @@ class MainActivity : AppCompatActivity() {
 
     /** Say how long and how big before anything is downloaded. */
     private fun offer(url: String, quality: String, found: JSONObject) {
-        val folder = File(getExternalFilesDir(null) ?: filesDir, "downloads").apply { mkdirs() }
+        val folder = downloads()
         val free = folder.usableSpace / 1_000_000
         val size = found.getLong("bytes") / 1_000_000
         if (size * 2 > free) {      // the video and its two parts exist side by side while it is put together
@@ -388,7 +470,7 @@ class MainActivity : AppCompatActivity() {
         if (state.of > 0.0) bar.progress = (1000 * state.done / state.of).toInt()
         bar.progressTintList = ColorStateList.valueOf(Color.parseColor("#e8833a"))
         show(R.id.cancel, busy)
-        for (id in listOf(R.id.fetch, R.id.pick, R.id.update)) findViewById<View>(id).isEnabled = !busy
+        for (id in listOf(R.id.fetch, R.id.pick, R.id.fetched, R.id.update)) findViewById<View>(id).isEnabled = !busy
         text(R.id.videoName, Work.title)
         show(R.id.videoName, Work.title.isNotEmpty())
         show(R.id.suggest, Work.video != null && !busy)

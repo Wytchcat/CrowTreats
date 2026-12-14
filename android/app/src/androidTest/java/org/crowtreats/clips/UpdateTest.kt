@@ -11,7 +11,7 @@ import java.io.File
 /** The yt-dlp update against a made-up release, no network: a wrong checksum changes nothing, a right one is used. */
 @RunWith(AndroidJUnit4::class)
 class UpdateTest {
-    @Test fun checksumDecidesAndTheNewOneIsUsed() {
+    private fun check(): com.chaquo.python.PyObject {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val app = instrumentation.targetContext
         Engine.get(app)
@@ -19,7 +19,16 @@ class UpdateTest {
         instrumentation.context.assets.open(script.name).use { from -> script.outputStream().use { from.copyTo(it) } }
         val python = Python.getInstance()
         python.getModule("sys")["path"]!!.callAttr("append", script.parent)
-        val report = python.getModule("clips_update_check").callAttr("run").toString()
+        return python.getModule("clips_update_check")
+    }
+
+    @Test fun checksumDecidesAndTheNewOneIsUsed() {
+        val report = check().callAttr("run").toString()
         assertEquals("bad refused, 2026.12.12; good True 2099.1.1; again False; reloaded 2099.1.1; damaged 2026.12.12", report)
+    }
+
+    @Test fun aPlaylistGivesOnlyRealVideos() {
+        assertEquals("https://www.youtube.com/@someone/videos ['https://www.youtube.com/watch?v=dQw4w9WgXcQ One 61']",
+            check().callAttr("lists").toString())
     }
 }

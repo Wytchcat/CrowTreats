@@ -134,6 +134,29 @@ def _explain(e):
     return core.ClipsError("YouTube did not give the video: %s" % str(e).replace("ERROR: ", "")[-300:])
 
 
+def listing(url):
+    """The videos of a playlist or channel as JSON [{url, title, seconds}]; nothing is downloaded. url is the plain
+    link SharedLink made. Each video's address is rebuilt from its id, never passed through."""
+    if "/@" in url or "/channel/" in url or "/c/" in url or "/user/" in url:
+        parts = url.split("youtube.com/", 1)[1].split("/")
+        url = "https://www.youtube.com/%s/videos" % "/".join(parts[:1] if parts[0].startswith("@") else parts[:2])
+    opts = {"extract_flat": True, "quiet": True, "cachedir": False, "playlistend": 500}
+    try:
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(url, download=False)
+    except yt_dlp.utils.DownloadError as e:
+        raise _explain(e)
+    found = []
+    for e in info.get("entries") or []:
+        video = (e or {}).get("id") or ""
+        if re.fullmatch(r"[A-Za-z0-9_-]{11}", video):
+            found.append({"url": "https://www.youtube.com/watch?v=" + video, "title": e.get("title") or video,
+                          "seconds": int(e.get("duration") or 0)})
+    if not found:
+        raise core.ClipsError("No videos were found there.")
+    return json.dumps(found)
+
+
 def look(url, quality):
     """What fetching would get, without downloading: JSON {title, seconds, bytes}. A live stream is refused."""
     opts = {"format": FORMATS[quality], "noplaylist": True, "quiet": True, "cachedir": False}

@@ -27,6 +27,33 @@ def fetcher():
     return importlib.import_module("clips_fetch")
 
 
+def lists():
+    """A made-up playlist: only real video ids become addresses, and a channel link is read at its videos page."""
+    f = fetcher()
+    asked = []
+
+    class Fake:
+        def __init__(self, opts):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def extract_info(self, url, download):
+            asked.append(url)
+            return {"entries": [{"id": "dQw4w9WgXcQ", "title": "One", "duration": 61}, {"id": "../../x", "title": "bad"}, None]}
+    real = f.yt_dlp.YoutubeDL
+    f.yt_dlp.YoutubeDL = Fake
+    try:
+        got = json.loads(f.listing("https://www.youtube.com/@someone/about"))
+    finally:
+        f.yt_dlp.YoutubeDL = real
+    return "%s %s" % (asked[0], ["%s %s %d" % (v["url"], v["title"], v["seconds"]) for v in got])
+
+
 def run():
     folder = os.path.dirname(fetcher()._updated_path())
     shutil.rmtree(folder, ignore_errors=True)
