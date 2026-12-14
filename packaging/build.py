@@ -1,8 +1,9 @@
-"""Builds ClipsSetup.exe: one Windows setup file with the clips tool, its own Python, ffmpeg and yt-dlp inside.
+"""Builds ClipsSetup.exe: one Windows setup file with the clips tool, its own Python and yt-dlp inside.
+ffmpeg is not put in: setup.cs downloads one pinned build of it during install and checks its SHA-256.
 Needs only what Windows and this PC already have: Python 3.12 with tkinter, the C# compiler that ships with Windows,
-an unpacked ffmpeg build and yt-dlp.exe. Nothing is downloaded.
+and yt-dlp's plain-Python release. Building downloads nothing.
 
-    python build.py --ffmpeg-dir <ffmpeg\\bin> --ytdlp <yt-dlp.exe> --out ClipsSetup.exe
+    python build.py --ytdlp <yt-dlp> --ytdlp-source <yt-dlp.tar.gz> --out ClipsSetup.exe
 """
 import argparse
 import compileall
@@ -24,7 +25,8 @@ APP = ["clips_core.py", "clips_ffmpeg.py", "clips_cli.py", "clips_window.py", "c
 RUNTIME = ["python.exe", "pythonw.exe", "python3.dll", "python312.dll", "vcruntime140.dll", "vcruntime140_1.dll"]
 DLLS = ["_ctypes.pyd", "_tkinter.pyd", "tcl86t.dll", "tk86t.dll", "libffi-8.dll", "zlib1.dll", "_bz2.pyd", "_lzma.pyd",
         "_decimal.pyd", "_elementtree.pyd", "pyexpat.pyd", "select.pyd", "unicodedata.pyd", "winsound.pyd", "_queue.pyd",
-        "_uuid.pyd", "_hashlib.pyd", "libcrypto-3.dll", "_socket.pyd", "_ssl.pyd", "libssl-3.dll"]
+        "_uuid.pyd", "_hashlib.pyd", "libcrypto-3.dll", "_socket.pyd", "_ssl.pyd", "libssl-3.dll",
+        "_overlapped.pyd", "_asyncio.pyd", "_multiprocessing.pyd", "_sqlite3.pyd", "sqlite3.dll", "_zoneinfo.pyd", "_wmi.pyd"]   # yt-dlp needs these
 SKIP_LIB = {"site-packages", "test", "tests", "idlelib", "turtledemo", "ensurepip", "venv", "lib2to3", "pydoc_data",
             "__pycache__", "distutils"}
 SOURCES = """Where the parts of Clips (no AI) come from, and their source code
@@ -32,28 +34,27 @@ SOURCES = """Where the parts of Clips (no AI) come from, and their source code
 Clips (no AI)   the program itself, from The Smithy. No AI; no network code except Get from YouTube.
 Python 3.12     runtime\\, the Python Software Foundation licence (Python-LICENSE.txt).
                 Source: https://www.python.org/downloads/source/
-ffmpeg 9.0.2    ffmpeg\\, a GPL v3 build from www.gyan.dev (FFmpeg-GPL-3.0.txt, FFmpeg-build-readme.txt).
+ffmpeg 9.0.2    ffmpeg\\, a GPL v3 build (FFmpeg-GPL-3.0.txt, FFmpeg-build-readme.txt). Not part of the setup file:
+                setup downloaded it on this computer from its builder's release,
+                https://github.com/GyanD/codexffmpeg/releases/tag/9.0.2
                 ffmpeg source: https://github.com/FFmpeg/FFmpeg/commit/946fcce07b
                 build and its libraries: https://www.gyan.dev/ffmpeg/builds/
-yt-dlp          yt-dlp\\, the Unlicense (yt-dlp-Unlicense.txt). Its release file also contains GPL v3 code, so the
-                combined file is under GPL v3 (FFmpeg-GPL-3.0.txt applies).
-                Source: https://github.com/yt-dlp/yt-dlp
+yt-dlp          yt-dlp\\, yt-dlp's plain-Python release, the Unlicense (yt-dlp-Unlicense.txt), with two small
+                permissive parts inside (meriyah, ISC; astring, MIT: their notices are in its source).
+                No GPL code. Source: the release tarball yt-dlp.tar.gz, https://github.com/yt-dlp/yt-dlp
 """
 OFFER = """Written offer of source code
 
-ffmpeg 9.0.2 (GPL v3), in the ffmpeg folder
-  Its source is the file ffmpeg-9.0.2.tar.xz, FFmpeg release n9.0.2, commit 946fcce07b,
-  SHA-256 8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e.
-  It is supplied with ClipsSetup.exe in the folder source-offer.
-
-yt-dlp (its release file is under GPL v3), in the yt-dlp folder
-  Its source for each version is at https://github.com/yt-dlp/yt-dlp/releases
+yt-dlp 2026.12.12 (plain-Python release, Unlicense), in the yt-dlp folder
+  Its source is the release file yt-dlp.tar.gz, SHA-256 %YTSHA%. It is supplied with ClipsSetup.exe in the folder
+  source-offer. Newer versions, if you use Update yt-dlp: https://github.com/yt-dlp/yt-dlp/releases
 
 For at least three years after you received this program, the person or business that gave it to you will give you a
 copy of the source named above on request, for no more than the cost of sending it.
 
-The ffmpeg build also contains other open-source libraries (x264, x265 and others). They and their versions are listed
-in FFmpeg-build-readme.txt; the builder's page is https://www.gyan.dev/ffmpeg/builds/
+ffmpeg (GPL v3) is not supplied with this program. Setup downloaded it on this computer from its builder,
+https://github.com/GyanD/codexffmpeg/releases/tag/9.0.2, who provides it and its source information:
+https://www.gyan.dev/ffmpeg/builds/
 """
 ABOUT = """Clips (no AI)
 
@@ -61,12 +62,12 @@ Cuts a long video into short vertical clips. It finds the likely best stretches 
 and your own hints; no AI model is used, and your original videos are never changed.
 
 Parts inside this install, each under its own licence (see the LICENSES folder next to this program):
-  Python 3.12 (PSF licence), ffmpeg 9.0.2 (GPL v3), yt-dlp (Unlicense; its release file also contains GPL v3 code).
+  Python 3.12 (PSF licence), yt-dlp (Unlicense), and ffmpeg 9.0.2 (GPL v3), which setup downloads from its builder.
   Where to get their source code, and our written offer of it: LICENSES\\SOURCES.txt and SOURCE-OFFER.txt
 
 Get from YouTube fetches only what you ask for, with no cookies or logins, and only subtitles the creator uploaded.
 Only fetch videos you own or have permission to use; YouTube's terms restrict downloading otherwise.
-It is the only part of this program that uses the internet.
+Apart from setup fetching ffmpeg once, it is the only part of this program that uses the internet.
 """
 UNLICENSE = """This is free and unencumbered software released into the public domain.
 
@@ -98,7 +99,7 @@ def write(path, text):
         f.write(text)
 
 
-def stage(root, ffmpeg_dir, ytdlp):
+def stage(root, ytdlp, ytdlp_source_sha):
     for f in APP:
         put(os.path.join(TOOL, f), os.path.join(root, "app", f))
     for f in RUNTIME:
@@ -110,16 +111,11 @@ def stage(root, ffmpeg_dir, ytdlp):
     shutil.copytree(os.path.join(PY, "tcl"), os.path.join(root, "runtime", "tcl"))
     # only these folders are searched, so nothing of another Python on the computer is ever used
     write(os.path.join(root, "runtime", "python312._pth"), "Lib\nDLLs\n..\\app\n.\n")
-    for f in ("ffmpeg.exe", "ffprobe.exe", "ffplay.exe"):
-        put(os.path.join(ffmpeg_dir, f), os.path.join(root, "ffmpeg", "bin", f))
-    top = os.path.dirname(ffmpeg_dir)
-    put(os.path.join(top, "LICENSE"), os.path.join(root, "LICENSES", "FFmpeg-GPL-3.0.txt"))
-    put(os.path.join(top, "README.txt"), os.path.join(root, "LICENSES", "FFmpeg-build-readme.txt"))
     put(os.path.join(PY, "LICENSE.txt"), os.path.join(root, "LICENSES", "Python-LICENSE.txt"))
-    put(ytdlp, os.path.join(root, "yt-dlp", "yt-dlp.exe"))
+    put(ytdlp, os.path.join(root, "yt-dlp", "yt-dlp"))
     write(os.path.join(root, "LICENSES", "yt-dlp-Unlicense.txt"), UNLICENSE)
     write(os.path.join(root, "LICENSES", "SOURCES.txt"), SOURCES)
-    write(os.path.join(root, "LICENSES", "SOURCE-OFFER.txt"), OFFER)
+    write(os.path.join(root, "LICENSES", "SOURCE-OFFER.txt"), OFFER.replace("%YTSHA%", ytdlp_source_sha))
     write(os.path.join(root, "ABOUT.txt"), ABOUT)
     put(os.path.join(TOOL, "README.md"), os.path.join(root, "README.md"))
     # compiled once, never checked against the source, so the installed copy never writes or recompiles
@@ -148,14 +144,16 @@ def compile_setup(payload, out):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--ffmpeg-dir", required=True, help="the folder holding ffmpeg.exe, ffprobe.exe and ffplay.exe")
-    ap.add_argument("--ytdlp", required=True)
+    ap.add_argument("--ytdlp", required=True, help="yt-dlp's plain-Python release (the file called yt-dlp)")
+    ap.add_argument("--ytdlp-source", required=True, help="the matching yt-dlp.tar.gz; its SHA-256 goes in the written offer")
     ap.add_argument("--out", default="ClipsSetup.exe")
     a = ap.parse_args()
     work = tempfile.mkdtemp(prefix="clipsbuild_")
     try:
         root = os.path.join(work, "payload")
-        stage(root, os.path.abspath(a.ffmpeg_dir), os.path.abspath(a.ytdlp))
+        with open(a.ytdlp_source, "rb") as f:
+            source_sha = hashlib.sha256(f.read()).hexdigest()
+        stage(root, os.path.abspath(a.ytdlp), source_sha)
         payload = os.path.join(work, "payload.zip")
         zip_up(root, payload)
         compile_setup(payload, os.path.abspath(a.out))

@@ -11,10 +11,13 @@ Cuts a long local video into short vertical (9:16) clips. No AI model. The clip 
 
 ## Install (Windows, the easy way)
 
-1. Get `ClipsSetup.exe` and the `source-offer` folder that comes with it (they are sent together).
+1. Get `ClipsSetup.exe` and the `source-offer` folder that comes with it (they are sent together). The PC needs the
+   internet while installing.
 2. Double-click `ClipsSetup.exe`. If Windows shows "Windows protected your PC", click **More info**, then **Run anyway**
    (the file is not code-signed).
-3. Follow the setup window. It installs for you only, needs no administrator and changes nothing else on the PC.
+3. Follow the setup window. It downloads ffmpeg, the free video program the tool needs (about 115 MB), then installs
+   for you only; no administrator is needed and nothing else on the PC changes. If the download fails, check the
+   internet and press **Retry**.
 4. Open **Clips (no AI)** from the desktop icon or the Start menu.
 5. Press **Get from YouTube...** and paste a video link, or choose a video file already on the PC.
 6. Press **Suggest clips**, press **Watch** to preview, tick the clips you want, then press **Cut ticked**. The clips are
@@ -51,18 +54,20 @@ Source of the plan: Smithy proposal 2026-12-02 (standalone, no AI), decisions in
 
 ## Installer for another computer
 
-`packaging/build.py` makes `ClipsSetup.exe`: one Windows setup file with the tool, its own Python, ffmpeg and yt-dlp
-inside (about 160 MB), their licences and source links (`LICENSES\`), a Start menu entry, a desktop icon on the first
-install only, and an uninstall entry that removes it cleanly. It installs for the current user, changes no PATH and
-needs no administrator. It uses only the C# compiler that ships with Windows, the Python on this PC, an unpacked
-ffmpeg and `yt-dlp.exe`; nothing is downloaded. The file is not code-signed, so Windows SmartScreen may ask the
-first time ("More info", then "Run anyway").
+`packaging/build.py` makes `ClipsSetup.exe`: one Windows setup file with the tool, its own Python and yt-dlp inside,
+their licences and source links (`LICENSES\`), a Start menu entry, a desktop icon on the first install only, and an
+uninstall entry that removes it cleanly. It installs for the current user, changes no PATH and needs no administrator.
+ffmpeg is not inside: **setup downloads it** (ffmpeg 9.0.2, GPL v3, about 115 MB) from its builder's release on GitHub,
+uses it only if its SHA-256 matches, and offers Retry if the download fails. So installing needs the internet once;
+cutting stays offline. Building downloads nothing and uses the C# compiler that ships with Windows. The file is not
+code-signed, so Windows SmartScreen may ask the first time ("More info", then "Run anyway").
 
-    python packaging\build.py --ffmpeg-dir <ffmpeg\bin> --ytdlp <yt-dlp.exe> --out ClipsSetup.exe
-    python packaging\test_installer.py ClipsSetup.exe     # install, open, cut offline, uninstall, on a hidden desktop
+    python packaging\build.py --ytdlp <yt-dlp> --ytdlp-source <yt-dlp.tar.gz> --out ClipsSetup.exe
+    python packaging\test_installer.py ClipsSetup.exe     # on a hidden desktop, with a stand-in server for the download
 
-When you give `ClipsSetup.exe` to someone, give them the matching ffmpeg source file with it
-(`ffmpeg-<version>.tar.xz` from ffmpeg.org, signature checked); `LICENSES\\SOURCE-OFFER.txt` in the install says so.
-A new ffmpeg build needs the new source file and the offer in `build.py` updated.
+`<yt-dlp>` is yt-dlp's plain-Python release, not the `.exe`. When you give `ClipsSetup.exe` to someone, give them its
+`yt-dlp.tar.gz` with it (`LICENSES\SOURCE-OFFER.txt` in the install says so). ffmpeg is not ours to supply: it comes
+from its builder. A newer ffmpeg means a new address, SHA-256 and folder name in `packaging/setup.cs`, and the version
+in the texts in `build.py`.
 
 Setup switches: `/S` silent, `/D=folder`, `/uninstall`. Errors are written to `%TEMP%\ClipsSetup.log`.

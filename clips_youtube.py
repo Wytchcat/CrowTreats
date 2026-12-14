@@ -53,19 +53,28 @@ def parse(url):
 
 
 def find_ytdlp():
-    """CLIPS_YTDLP, else the one installed beside the app, else Documents\\yt-dlp, else PATH."""
+    """CLIPS_YTDLP, else the one installed beside the app, else under Documents\\yt-dlp, else PATH. A file called
+    yt-dlp is yt-dlp's plain-Python release (run with Python); yt-dlp.exe is its Windows program."""
     here = os.path.dirname(os.path.abspath(__file__))
-    for p in (os.environ.get("CLIPS_YTDLP"), os.path.join(here, "..", "yt-dlp", "yt-dlp.exe"),
-              os.path.expanduser(os.path.join("~", "Documents", "yt-dlp", "yt-dlp.exe")), shutil.which("yt-dlp")):
+    docs = os.path.expanduser(os.path.join("~", "Documents", "yt-dlp"))
+    for p in (os.environ.get("CLIPS_YTDLP"), os.path.join(here, "..", "yt-dlp", "yt-dlp"),
+              os.path.join(here, "..", "yt-dlp", "yt-dlp.exe"), os.path.join(docs, "zipimport", "yt-dlp"),
+              os.path.join(docs, "yt-dlp.exe"), shutil.which("yt-dlp")):
         if p and os.path.isfile(p):
             return os.path.abspath(p)
     raise core.ClipsError("yt-dlp was not found, so nothing can be fetched.")
 
 
+def _python():
+    """A Python that has a console to pipe, not the windowed one the app itself runs in."""
+    exe = sys.executable
+    console = os.path.join(os.path.dirname(exe), "python.exe")
+    return console if exe.lower().endswith("pythonw.exe") and os.path.isfile(console) else exe
+
+
 def _base():
     tool = find_ytdlp()
-    # a .py stand-in (the tests) is run with this Python
-    run = [sys.executable, tool] if tool.endswith(".py") else [tool]
+    run = [tool] if tool.lower().endswith(".exe") else [_python(), tool]       # the plain release and test stand-ins
     return run + ["--ignore-config", "--no-cookies", "--no-cookies-from-browser", "--no-plugin-dirs", "--encoding", "utf-8"]
 
 
@@ -160,17 +169,18 @@ def update(open_url=urllib.request.urlopen):
     """Replace yt-dlp.exe with the official latest release, only if its published SHA-256 matches.
     Returns True if it changed, False if it was already the latest."""
     tool = find_ytdlp()
+    asset = "yt-dlp.exe" if tool.lower().endswith(".exe") else "yt-dlp"
 
     def get(name):
         with open_url(RELEASE + name, timeout=60) as r:
             return r.read()
     try:
         sums = dict(reversed(x.split()) for x in get("SHA2-256SUMS").decode("ascii").splitlines() if len(x.split()) == 2)
-        want = sums["yt-dlp.exe"].lower()
+        want = sums[asset].lower()
         with open(tool, "rb") as f:
             if hashlib.sha256(f.read()).hexdigest() == want:
                 return False
-        data = get("yt-dlp.exe")
+        data = get(asset)
         if hashlib.sha256(data).hexdigest() != want:
             raise core.ClipsError("The download did not match its published checksum, so yt-dlp was not changed.")
         with open(tool + ".new", "wb") as f:

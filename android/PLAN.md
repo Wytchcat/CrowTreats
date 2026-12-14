@@ -61,3 +61,12 @@ Nothing here builds that, and nothing here blocks it: the phone app keeps its cl
 - A test that nothing outside `fetch/` can reach the network.
 - The Share intent is tested with a fake share (`adb shell am start -a android.intent.action.SEND ...`), and the link extraction has unit tests (title text plus link, a link alone, no link, a playlist link).
 - Nothing flashes or strobes; any emulator run is headless or on its own window, never looped on the user's screen.
+
+## ffmpeg and source code (check before the app goes to anyone)
+
+The PC installer no longer carries ffmpeg (setup downloads it from its builder), because no complete source set exists
+for that build's inner libraries. The Android app is different: its ffmpeg comes from Maven Central
+(`io.github.junkfood02.youtubedl-android`, modules `ffmpeg` and `library`, GPL v3) at build time and is **packed inside
+the APK**, so whoever hands out the APK is distributing it and owes its source, including the libraries inside it.
+Before the client gets an APK: check that the source for the exact versions packed can be had complete; if it cannot,
+have the app download those parts itself on first run, or build ffmpeg ourselves. Not checked yet.
