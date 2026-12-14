@@ -204,7 +204,7 @@ def build_cut_command(src, dst, start, end, *, reframe="blur", srt_path=None, ff
         raise core.ClipsError("Unknown reframe mode: %s" % reframe)
     last = "v0"
     if srt_path:
-        style = "FontSize=14,Alignment=2,MarginV=160,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BorderStyle=1,Outline=3"
+        style = "FontSize=14,Alignment=2,MarginV=60,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BorderStyle=1,Outline=3"
         chain += ";[v0]subtitles='%s'%s:force_style='%s'[v1]" % (_esc_filter_path(srt_path), SUBS_OPTIONS, style + SUBS_STYLE)
         last = "v1"
     return [ffmpeg, "-nostdin", "-y", "-v", "error", "-ss", "%.3f" % start, "-t", "%.3f" % (end - start), "-hwaccel", "auto", "-i", src,
