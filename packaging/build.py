@@ -50,7 +50,7 @@ OFFER = """Written offer of source code
 
 yt-dlp 2026.12.12 (plain-Python release, Unlicense), in the yt-dlp folder
   Its source is the release file yt-dlp.tar.gz, SHA-256 %YTSHA%. It is supplied with ClipsSetup.exe in the folder
-  source-offer. Newer versions, if you use Update yt-dlp: https://github.com/yt-dlp/yt-dlp/releases
+  source-offer, or on the same download page. Newer versions, if you use Update yt-dlp: https://github.com/yt-dlp/yt-dlp/releases
 
 For at least three years after you received this program, the person or business that gave it to you will give you a
 copy of the source named above on request, for no more than the cost of sending it.
@@ -151,7 +151,8 @@ def stage(root, ytdlp, ytdlp_source_sha):
     put(os.path.join(TOOL, "README.md"), os.path.join(root, "README.md"))
     # compiled once, never checked against the source, so the installed copy never writes or recompiles
     for d in (os.path.join(root, "runtime", "Lib"), os.path.join(root, "app")):
-        compileall.compile_dir(d, quiet=2, workers=0, invalidation_mode=__import__("py_compile").PycInvalidationMode.UNCHECKED_HASH)
+        compileall.compile_dir(d, quiet=2, workers=0, stripdir=root,       # no paths of the building computer in the files
+                               invalidation_mode=__import__("py_compile").PycInvalidationMode.UNCHECKED_HASH)
 
 
 def zip_up(root, out):
