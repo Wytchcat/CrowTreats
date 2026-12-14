@@ -52,6 +52,13 @@ class MainActivity : AppCompatActivity() {
 
     private val pickVideo = registerForActivityResult(ActivityResultContracts.GetContent()) { if (it != null) useVideo(it) }
     private val pickFile = registerForActivityResult(ActivityResultContracts.GetContent()) { if (it != null) useFile(it) }
+    private val signingIn = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        if (it.resultCode == RESULT_OK && SignIn.ready()) fetch()
+        else {
+            Work.message = getString(R.string.sign_in_first)
+            draw()
+        }
+    }
     private val askNotify = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -176,31 +183,38 @@ class MainActivity : AppCompatActivity() {
             draw()
             return
         }
+        val signed = findViewById<CheckBox>(R.id.signIn).isChecked
+        if (signed && !SignIn.ready()) {
+            signingIn.launch(Intent(this, SignInActivity::class.java))
+            return
+        }
+        // the sign-in is taken for this fetch alone: it lives only as long as the steps below hold it
+        val cookies = SignIn.take().takeIf { signed }.orEmpty()
         if (found.kind == SharedLink.Kind.LIST) {
-            listVideos(found.url)
+            listVideos(found.url, cookies)
             return
         }
         val quality = qualities[findViewById<Spinner>(R.id.quality).selectedItemPosition]
         val app = applicationContext
-        Jobs.run(app, getString(R.string.looking_up), { _ -> fetcher(app).callAttr("look", found.url, quality).toString() }) { result ->
-            result.onSuccess { offer(found.url, quality, JSONObject(it)) }.onFailure { Work.message = Jobs.why(it) }
+        Jobs.run(app, getString(R.string.looking_up), { _ -> fetcher(app).callAttr("look", found.url, quality, cookies).toString() }) { result ->
+            result.onSuccess { offer(found.url, quality, JSONObject(it), cookies) }.onFailure { Work.message = Jobs.why(it) }
         }
     }
 
     private class Listed(val url: String, val title: String, val seconds: Int)
 
-    private fun listVideos(url: String) {
+    private fun listVideos(url: String, cookies: String) {
         val app = applicationContext
-        Jobs.run(app, getString(R.string.looking_up), { _ -> fetcher(app).callAttr("listing", url).toString() }) { result ->
+        Jobs.run(app, getString(R.string.looking_up), { _ -> fetcher(app).callAttr("listing", url, cookies).toString() }) { result ->
             result.onSuccess {
                 val a = JSONArray(it)
-                choose((0 until a.length()).map { i -> a.getJSONObject(i).let { v -> Listed(v.getString("url"), v.getString("title"), v.getInt("seconds")) } })
+                choose((0 until a.length()).map { i -> a.getJSONObject(i).let { v -> Listed(v.getString("url"), v.getString("title"), v.getInt("seconds")) } }, cookies)
             }.onFailure { Work.message = Jobs.why(it) }
         }
     }
 
     /** Tick the videos of a playlist or channel, then say how big the lot roughly is before anything is downloaded. */
-    private fun choose(videos: List<Listed>) {
+    private fun choose(videos: List<Listed>, cookies: String) {
         val quality = qualities[findViewById<Spinner>(R.id.quality).selectedItemPosition]
         val names = videos.map { if (it.seconds > 0) "${it.title}  (${clock(it.seconds.toDouble())})" else it.title }
         Dialogs.pick(this, getString(R.string.pick_videos, videos.size), names, getString(R.string.fetch), getString(R.string.cancel)) { ticked ->
@@ -210,6 +224,10 @@ class MainActivity : AppCompatActivity() {
                 return@pick
             }
             val picks = ticked.map { videos[it] }
+            if (cookies.isNotEmpty() && picks.size > 1) {
+                Dialogs.tell(this, getString(R.string.fetch_title), getString(R.string.sign_in_one))
+                return@pick
+            }
             val gb = picks.sumOf { it.seconds } / 3600.0 * (GB_PER_HOUR[quality] ?: 2)
             val folder = downloads()
             val free = folder.usableSpace / 1_000_000_000.0
@@ -220,21 +238,21 @@ class MainActivity : AppCompatActivity() {
             val lines = listOfNotNull(Phone.lowBattery(this)?.let { getString(R.string.battery_text, it) },
                 getString(R.string.batch_size, picks.size, gb, free))
             Dialogs.ask(this, getString(R.string.fetch_title), lines.joinToString("\n"), getString(R.string.fetch), getString(R.string.cancel)) {
-                downloadAll(picks.map { it.url }, quality, folder)
+                downloadAll(picks.map { it.url }, quality, folder, cookies)
             }
         }
     }
 
     /** One after another; the last one is opened. What was already fetched stays if a later one fails. */
-    private fun downloadAll(urls: List<String>, quality: String, folder: File) {
+    private fun downloadAll(urls: List<String>, quality: String, folder: File, cookies: String) {
         val app = applicationContext
         Jobs.run(app, getString(R.string.looking_up), { listener ->
             var last = ""
             urls.forEachIndexed { n, url ->
-                if (JSONObject(fetcher(app).callAttr("look", url, quality).toString()).optBoolean("live")) return@forEachIndexed
+                if (JSONObject(fetcher(app).callAttr("look", url, quality, cookies).toString()).optBoolean("live")) return@forEachIndexed
                 val head = app.getString(R.string.video_of, n + 1, urls.size)
                 last = fetcher(app).callAttr("fetch", url, folder.absolutePath, quality,
-                    Jobs.Listener { d, o, w -> listener.progress(d, o, "$head $w") }).toString()
+                    Jobs.Listener { d, o, w -> listener.progress(d, o, "$head $w") }, cookies).toString()
             }
             last
         }) { result ->
@@ -300,14 +318,14 @@ class MainActivity : AppCompatActivity() {
         else Dialogs.ask(this, getString(R.string.battery_title), getString(R.string.battery_text, low), getString(R.string.go_on), getString(R.string.cancel), go)
     }
 
-    private fun offerRecording(url: String, title: String) {
+    private fun offerRecording(url: String, title: String, cookies: String) {
         if (Recorder.running) {
             Dialogs.tell(this, getString(R.string.live_title), getString(R.string.one_recording))
             return
         }
         val lines = listOfNotNull(Phone.lowBattery(this)?.let { getString(R.string.battery_text, it) }, title, getString(R.string.live_text))
         Dialogs.ask(this, getString(R.string.live_title), lines.joinToString("\n"), getString(R.string.record), getString(R.string.cancel)) {
-            Recorder.start(this, url, downloads())
+            Recorder.start(this, url, downloads(), cookies)
             draw()
         }
     }
@@ -322,9 +340,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** Say how long and how big before anything is downloaded. */
-    private fun offer(url: String, quality: String, found: JSONObject) {
+    private fun offer(url: String, quality: String, found: JSONObject, cookies: String) {
         if (found.optBoolean("live")) {
-            offerRecording(url, found.getString("title"))
+            offerRecording(url, found.getString("title"), cookies)
             return
         }
         val folder = downloads()
@@ -341,14 +359,14 @@ class MainActivity : AppCompatActivity() {
             if (size > 0) getString(R.string.fetch_size, size, free) else getString(R.string.fetch_size_unknown, free),
         )
         Dialogs.ask(this, getString(R.string.fetch_title), lines.joinToString("\n"), getString(R.string.fetch), getString(R.string.cancel)) {
-            download(url, quality, folder)
+            download(url, quality, folder, cookies)
         }
     }
 
-    private fun download(url: String, quality: String, folder: File) {
+    private fun download(url: String, quality: String, folder: File, cookies: String) {
         val app = applicationContext
         Jobs.run(app, getString(R.string.looking_up), { listener ->
-            fetcher(app).callAttr("fetch", url, folder.absolutePath, quality, listener).toString()
+            fetcher(app).callAttr("fetch", url, folder.absolutePath, quality, listener, cookies).toString()
         }) { result ->
             result.onSuccess {
                 val got = JSONObject(it)
@@ -515,7 +533,7 @@ class MainActivity : AppCompatActivity() {
         show(R.id.cancel, busy)
         show(R.id.recording, Recorder.running)
         text(R.id.recordingStatus, getString(if (Recorder.stopping) R.string.saving_recording else R.string.recording_live, Recorder.bytes / 1_000_000))
-        for (id in listOf(R.id.fetch, R.id.pick, R.id.fetched, R.id.update)) findViewById<View>(id).isEnabled = !busy
+        for (id in listOf(R.id.fetch, R.id.pick, R.id.fetched, R.id.update, R.id.signIn)) findViewById<View>(id).isEnabled = !busy
         if (Recorder.running) findViewById<View>(R.id.update).isEnabled = false
         text(R.id.videoName, Work.title)
         show(R.id.videoName, Work.title.isNotEmpty())

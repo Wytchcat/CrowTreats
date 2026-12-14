@@ -80,4 +80,8 @@
     <string name="so_far">Use what\'s recorded so far</string>
     <string name="recorded">Recording saved. Tap Suggest clips.</string>
     <string name="only_live">Those are live streams. Fetch one on its own to record it.</string>
+    <string name="sign_in">Sign in to YouTube for this fetch</string>
+    <string name="sign_in_note">Sign in to YouTube. This page closes by itself, and the sign-in is deleted after this fetch. YouTube may restrict an account that downloads with other programs, so fetch only your own videos.</string>
+    <string name="sign_in_first">Not signed in, so nothing was fetched.</string>
+    <string name="sign_in_one">While signed in, fetch one video at a time, so your account is not flagged.</string>
 </resources>

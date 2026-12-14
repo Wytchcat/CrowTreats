@@ -32,7 +32,7 @@ object Recorder {
         main.post { onChange?.invoke() }
     }
 
-    fun start(context: Context, url: String, folder: File) {
+    fun start(context: Context, url: String, folder: File, cookies: String) {
         if (running) return
         val app = context.applicationContext
         running = true
@@ -50,7 +50,7 @@ object Recorder {
                 fetch.callAttr("record", url, parts, Jobs.Listener { done, _, _ ->
                     bytes = done.toLong()
                     changed()
-                }).toString()
+                }, cookies).toString()
             }
             main.post {
                 running = false

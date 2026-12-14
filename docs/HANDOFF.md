@@ -34,14 +34,12 @@ window test 0 failed).
    Check the test output says captions "drawn" for each shape; h264_mediacodec or the fonts may need fixes.
 4. Update android\PLAN.md and PROGRESS.md; copy the five .tar.xz sources to
    Documents\clips-sample\source-offer\android-ffmpeg (they go with the APK).
-5. Commit, PR into main, merge if every test passes. Then mirror the clips_ffmpeg.py change to The_Smithy
-   branch claude/clips-ytdlp-source (checkout Documents\The_Smithy-clips).
+5. Commit, PR into main, merge if every test passes. This repository is the clips tool's only home.
 6. Later: yt-dlp update on the phone, battery and storage warnings, real fetch retest, real phone test, Android
    sign-in and live recording (needs your decision), the AI add-on after the client approves it.
 
 ## Open PRs
 - None open in CrowTreats (checked 10:53).
-- The_Smithy PR 17 (Wytchcat/The_Smithy#17): open.
 
 ## Standing rules
 - main is the only long-lived branch and the default. Push and open a PR without asking; merge only when every test
