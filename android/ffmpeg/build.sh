@@ -157,6 +157,7 @@ EOF
         cp "$n" "$OUT/lib$n.so"
         "$STRIP" "$OUT/lib$n.so"
     done
+    "$(command -v python || command -v python3)" "$(win "$HERE")/scrub.py" "$(win "$OUT")/libffmpeg.so" "$(win "$OUT")/libffprobe.so"
     grep -E "^License" configure.out
     ls -l "$OUT"
 done

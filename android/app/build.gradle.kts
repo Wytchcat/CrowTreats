@@ -14,7 +14,7 @@ android {
         versionCode = 1
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }     // phones, and the emulator
+        ndk { abiFilters += (findProperty("abis") as String? ?: "arm64-v8a,x86_64").split(",") }     // phones, and the emulator
     }
 
     // ffmpeg is shipped as native-library files that must be unpacked to be run; they are built by ../ffmpeg/build.sh
@@ -22,6 +22,7 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("debug")     // installed by hand, not through a store
         }
     }
     compileOptions {
