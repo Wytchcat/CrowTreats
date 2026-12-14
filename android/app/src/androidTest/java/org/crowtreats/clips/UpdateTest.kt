@@ -27,6 +27,10 @@ class UpdateTest {
         assertEquals("bad refused, 2026.12.12; good True 2099.1.1; again False; reloaded 2099.1.1; damaged 2026.12.12", report)
     }
 
+    @Test fun aStoppedRecordingIsKeptWithPictureAndSound() {
+        assertEquals("T (recorded 1).mp4||3|True|True", check().callAttr("recording").toString())
+    }
+
     @Test fun aPlaylistGivesOnlyRealVideos() {
         assertEquals("https://www.youtube.com/@someone/videos ['https://www.youtube.com/watch?v=dQw4w9WgXcQ One 61']",
             check().callAttr("lists").toString())

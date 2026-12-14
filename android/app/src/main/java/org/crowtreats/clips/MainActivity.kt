@@ -62,6 +62,8 @@ class MainActivity : AppCompatActivity() {
         button(R.id.fetch) { fetch() }
         button(R.id.pick) { pickVideo.launch("video/*") }
         button(R.id.fetched) { fetched() }
+        button(R.id.stopRecording) { Recorder.stop() }
+        button(R.id.soFar) { useSoFar() }
         button(R.id.suggest) { suggest() }
         button(R.id.cut) { cut() }
         button(R.id.cancel) { Jobs.cancel(this) }
@@ -130,11 +132,13 @@ class MainActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
         Jobs.onChange = { draw() }
+        Recorder.onChange = { draw() }
         draw()
     }
 
     override fun onStop() {
         Jobs.onChange = null
+        Recorder.onChange = null
         super.onStop()
     }
 
@@ -227,7 +231,7 @@ class MainActivity : AppCompatActivity() {
         Jobs.run(app, getString(R.string.looking_up), { listener ->
             var last = ""
             urls.forEachIndexed { n, url ->
-                fetcher(app).callAttr("look", url, quality)
+                if (JSONObject(fetcher(app).callAttr("look", url, quality).toString()).optBoolean("live")) return@forEachIndexed
                 val head = app.getString(R.string.video_of, n + 1, urls.size)
                 last = fetcher(app).callAttr("fetch", url, folder.absolutePath, quality,
                     Jobs.Listener { d, o, w -> listener.progress(d, o, "$head $w") }).toString()
@@ -235,6 +239,10 @@ class MainActivity : AppCompatActivity() {
             last
         }) { result ->
             result.onSuccess {
+                if (it.isEmpty()) {
+                    Work.message = getString(R.string.only_live)
+                    return@onSuccess
+                }
                 val got = JSONObject(it)
                 load(File(got.getString("video")), got.getString("subs"), got.getString("title"))
                 Work.message = getString(R.string.fetched_all, urls.size)
@@ -292,8 +300,33 @@ class MainActivity : AppCompatActivity() {
         else Dialogs.ask(this, getString(R.string.battery_title), getString(R.string.battery_text, low), getString(R.string.go_on), getString(R.string.cancel), go)
     }
 
+    private fun offerRecording(url: String, title: String) {
+        if (Recorder.running) {
+            Dialogs.tell(this, getString(R.string.live_title), getString(R.string.one_recording))
+            return
+        }
+        val lines = listOfNotNull(Phone.lowBattery(this)?.let { getString(R.string.battery_text, it) }, title, getString(R.string.live_text))
+        Dialogs.ask(this, getString(R.string.live_title), lines.joinToString("\n"), getString(R.string.record), getString(R.string.cancel)) {
+            Recorder.start(this, url, downloads())
+            draw()
+        }
+    }
+
+    /** A copy of what is recorded, to cut clips from while the recording goes on. */
+    private fun useSoFar() {
+        val app = applicationContext
+        val work = Recorder.work ?: return
+        Jobs.run(app, getString(R.string.opening), { _ -> fetcher(app).callAttr("so_far", work).toString() }) { result ->
+            result.onSuccess { load(File(it), "", File(it).nameWithoutExtension) }.onFailure { Work.message = Jobs.why(it) }
+        }
+    }
+
     /** Say how long and how big before anything is downloaded. */
     private fun offer(url: String, quality: String, found: JSONObject) {
+        if (found.optBoolean("live")) {
+            offerRecording(url, found.getString("title"))
+            return
+        }
         val folder = downloads()
         val free = folder.usableSpace / 1_000_000
         val size = found.getLong("bytes") / 1_000_000
@@ -456,6 +489,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun draw() {
+        val recorded = Recorder.pending
+        if (recorded != null && !Jobs.state.running) {
+            Recorder.pending = null
+            recorded.onSuccess {
+                val got = JSONObject(it)
+                val video = File(got.getString("video"))
+                load(video, "", video.nameWithoutExtension)
+                Work.message = got.getString("problem").ifEmpty { getString(R.string.recorded) }
+            }.onFailure { Work.message = Jobs.why(it) }
+        }
         val next = Jobs.pending
         if (next != null) {
             Jobs.pending = null
@@ -470,7 +513,10 @@ class MainActivity : AppCompatActivity() {
         if (state.of > 0.0) bar.progress = (1000 * state.done / state.of).toInt()
         bar.progressTintList = ColorStateList.valueOf(Color.parseColor("#e8833a"))
         show(R.id.cancel, busy)
+        show(R.id.recording, Recorder.running)
+        text(R.id.recordingStatus, getString(if (Recorder.stopping) R.string.saving_recording else R.string.recording_live, Recorder.bytes / 1_000_000))
         for (id in listOf(R.id.fetch, R.id.pick, R.id.fetched, R.id.update)) findViewById<View>(id).isEnabled = !busy
+        if (Recorder.running) findViewById<View>(R.id.update).isEnabled = false
         text(R.id.videoName, Work.title)
         show(R.id.videoName, Work.title.isNotEmpty())
         show(R.id.suggest, Work.video != null && !busy)

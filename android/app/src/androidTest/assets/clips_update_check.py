@@ -54,6 +54,56 @@ def lists():
     return "%s %s" % (asked[0], ["%s %s %d" % (v["url"], v["title"], v["seconds"]) for v in got])
 
 
+def recording():
+    """A made-up live stream that writes its picture and sound apart, as YouTube's does, until it is stopped."""
+    import clips_ffmpeg as fx
+    f = fetcher()
+    base = os.path.dirname(f._updated_path()) + "-live"
+    shutil.rmtree(base, ignore_errors=True)
+    os.makedirs(base)
+    url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+    work = f.live_folder(url, base)
+
+    class Fake:
+        def __init__(self, opts):
+            self.hook = opts["progress_hooks"][0]
+            assert opts["live_from_start"]
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def download(self, urls):
+            ff = fx.find_ffmpeg()
+            for name, source, codec in (("T.f137.mp4", "testsrc2=size=320x240:rate=25:duration=3", "mpeg4"),
+                                        ("T.f140.m4a", "sine=duration=3", "aac")):
+                rc, _, err = fx._run([ff, "-nostdin", "-v", "error", "-f", "lavfi", "-i", source, "-c", codec,
+                                      "-f", "mp4", os.path.join(work, name + ".part")])
+                assert rc == 0, err
+            self.hook({"status": "downloading"})
+            f.stop_recording()
+            self.hook({"status": "downloading"})
+            raise AssertionError("stop was ignored")
+
+    class Listener:
+        def progress(self, done, of, what):
+            seen.append(done)
+    seen = []
+    real = f.yt_dlp.YoutubeDL
+    f.yt_dlp.YoutubeDL = Fake
+    try:
+        got = json.loads(f.record(url, work, Listener()))
+    finally:
+        f.yt_dlp.YoutubeDL = real
+    info = fx.probe(got["video"])
+    out = "%s|%s|%d|%s|%s" % (os.path.basename(got["video"]), got["problem"], round(info["duration"]), info["has_audio"],
+                              bool(seen and seen[0] > 0))
+    shutil.rmtree(base, ignore_errors=True)
+    return out
+
+
 def run():
     folder = os.path.dirname(fetcher()._updated_path())
     shutil.rmtree(folder, ignore_errors=True)
