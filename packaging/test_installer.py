@@ -5,7 +5,8 @@ through the uninstall pop-up, and look for anything left behind. A watcher looks
 starts on the user's own desktop and must see none.
 
 Run: python test_installer.py [path\\to\\ClipsSetup.exe]     (builds one first if none is given)
-Needs Documents\\ffmpeg*\\ffmpeg-9.0.2-essentials_build.zip (or CLIPS_FFMPEG_ZIP), the file the setup downloads.
+Needs Documents\\ffmpeg*\\ffmpeg-9.0.2-essentials_build.zip (or CLIPS_FFMPEG_ZIP), the file the setup downloads, and the pinned Deno zip under
+Documents/clips-sample/tools/deno-* (or CLIPS_DENO_ZIP).
 """
 import ctypes
 import functools
@@ -169,12 +170,16 @@ def main():
     serve = os.path.join(work, "serve")
     os.makedirs(serve)
     shutil.copyfile(ffzip, os.path.join(serve, "ffmpeg.zip"))
+    denozip = os.environ.get("CLIPS_DENO_ZIP") or glob.glob(os.path.expanduser(
+        r"~\Documents\clips-sample\tools\deno-*\deno-x86_64-pc-windows-msvc.zip"))[0]
+    shutil.copyfile(denozip, os.path.join(serve, "deno.zip"))
     with open(os.path.join(serve, "wrong.zip"), "wb") as f:
         f.write(b"not ffmpeg")
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=serve))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     url = "http://127.0.0.1:%d/" % srv.server_address[1]
     base = '/D="%s" /desk="%s" /menu="%s" /key=%s' % (inst, desk, menu, KEY)
+    base += " /denourl=" + url + "deno.zip"
     sw = base + " /ffurl=" + url + "ffmpeg.zip"
     before_desktop = sorted(os.listdir(os.path.expanduser("~/Desktop")))
     hd = Hidden()
@@ -185,6 +190,8 @@ def main():
             r = subprocess.run('"%s" /S %s /ffurl=%s' % (exe, base, bad), creationflags=0x08000000, timeout=120)
             check("%s: silent setup fails and installs nothing" % label,
                   r.returncode != 0 and not os.path.exists(inst) and not os.listdir(menu) and not os.listdir(desk) and not reg_has(KEY), r.returncode)
+        r = subprocess.run('"%s" /S %s /denourl=%swrong.zip' % (exe, sw, url), creationflags=0x08000000, timeout=300)
+        check("a wrong Deno file: setup fails and installs nothing", r.returncode != 0 and not os.path.exists(inst) and not reg_has(KEY), r.returncode)
         pi = hd.start(exe, base + " /ffurl=http://127.0.0.1:1/x.zip")
         w = hd.wait("setup", pi.dwProcessId)
         if w:
@@ -226,7 +233,7 @@ def main():
         check("the setup program ends normally", hd.finished(pi) == 0)
         want = ["app/clips_core.py", "app/Clips.pyw", "ffmpeg/bin/ffmpeg.exe", "ffmpeg/bin/ffprobe.exe", "yt-dlp/yt-dlp",
                 "runtime/pythonw.exe", "runtime/python312._pth", "LICENSES/FFmpeg-GPL-3.0.txt", "LICENSES/SOURCES.txt", "LICENSES/SOURCE-OFFER.txt",
-                "LICENSES/Python-LICENSE.txt", "LICENSES/yt-dlp-Unlicense.txt", "ABOUT.txt", "uninstall.exe", "install.log"]
+                "LICENSES/Python-LICENSE.txt", "LICENSES/yt-dlp-Unlicense.txt", "LICENSES/Deno-MIT.txt", "deno/deno.exe", "ABOUT.txt", "uninstall.exe", "install.log"]
         have = [f.replace("\\", "/") for f in files(inst)]
         check("every part and licence is installed", [x for x in want if x not in have] == [], [x for x in want if x not in have])
         check("a Start menu entry and a desktop icon (first install)",
@@ -274,6 +281,15 @@ def main():
         r = subprocess.run([os.path.join(inst, "runtime", "python.exe"), "-B", "-c", probe], capture_output=True, text=True,
                            cwd=work, creationflags=0x08000000, timeout=60)
         check("the app finds it beside itself", r.stdout.strip().lower() == os.path.join(inst, "yt-dlp", "yt-dlp").lower(), (r.stdout, r.stderr[-200:]))
+        # the app finds Deno beside itself, and the installed yt-dlp accepts it (-v lists the runtimes; no address, so no network)
+        probe = ("import sys, subprocess; sys.path.insert(0, %r); import clips_youtube as y; "
+                 "r = subprocess.run(y._base() + ['-v'], capture_output=True, text=True, env=y._env(), creationflags=0x08000000); "
+                 "print(r.stdout + r.stderr)" % os.path.join(inst, "app"))
+        r = subprocess.run([os.path.join(inst, "runtime", "python.exe"), "-B", "-c", probe], capture_output=True, text=True,
+                           cwd=work, creationflags=0x08000000, timeout=120)
+        check("yt-dlp sees the installed Deno", "JS runtimes: deno-2.9.9" in r.stdout, r.stdout[-600:] + r.stderr[-200:])
+        os.makedirs(os.path.join(inst, "deno", "cache"), exist_ok=True)      # what a fetch leaves; uninstall must take it
+        open(os.path.join(inst, "deno", "cache", "x"), "w").close()
 
         # 4. a real cut with the installed runtime and ffmpeg, every way to open a network connection refused
         video = os.path.join(work, "in.mp4")

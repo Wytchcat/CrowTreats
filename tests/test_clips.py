@@ -331,6 +331,19 @@ class YouTube(unittest.TestCase):
         self.assertTrue(out.endswith("a stream [abcdefghijk] (recorded 1).mp4"), out)
         self.assertFalse(os.path.exists(work))
 
+    def test_deno_is_passed_to_ytdlp_when_it_is_there(self):
+        os.environ["CLIPS_DENO"] = os.path.join(self.d, "none.exe")
+        self.yt.fetch("https://youtu.be/abcdefghijk", self.d)
+        if not self.yt.find_deno():
+            self.assertNotIn("--js-runtimes", self.args())
+        deno = os.path.join(self.d, "deno.exe")
+        open(deno, "w").close()
+        os.environ["CLIPS_DENO"] = deno
+        self.yt.fetch("https://youtu.be/abcdefghijk", self.d)
+        a = self.args()
+        self.assertEqual(a[a.index("--js-runtimes") + 1], "deno:" + deno)
+        self.assertEqual(self.yt._env()["DENO_DIR"], os.path.join(self.d, "cache"))
+
     def test_a_playlist_is_listed_not_downloaded(self):
         with self.assertRaises(core.ClipsError):
             self.yt.fetch("https://www.youtube.com/playlist?list=PLx", self.d)

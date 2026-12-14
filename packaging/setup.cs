@@ -1,8 +1,8 @@
 // ClipsSetup.exe: installs and removes "Clips (no AI)" for the current user only. No PATH change, no admin.
-// The only network use is fetching ffmpeg during install: one pinned file from its builder, checked against a fixed SHA-256.
+// The only network use is fetching ffmpeg and Deno during install: one pinned file from each maker, checked against a fixed SHA-256.
 // Built by build.py with the C# compiler that ships with Windows (C# 5). The payload zip is the embedded resource "payload".
 // Switches: /S (silent), /D=folder, /uninstall, and for tests only /desk=folder /menu=folder /key=name /ffurl=address
-// (another place to fetch ffmpeg from; the file must still have the pinned SHA-256).
+// /denourl=address (another place to fetch them from; each file must still have its pinned SHA-256).
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -31,6 +31,9 @@ static class Setup
     static string ffUrl = "https://github.com/GyanD/codexffmpeg/releases/download/9.0.2/ffmpeg-9.0.2-essentials_build.zip";
     const string FfSha = "60f467265b1e312373dbcd92200c2618a74850f98d3d078e94296bb3fa2047ba";
     const string FfTop = "ffmpeg-9.0.2-essentials_build/";
+    // Deno (MIT) runs the small scripts YouTube needs for some formats; yt-dlp is pointed at it
+    static string denoUrl = "https://github.com/denoland/deno/releases/download/v2.9.9/deno-x86_64-pc-windows-msvc.zip";
+    const string DenoSha = "efdeb5d780faba02b4af2dddaaae6b360c188f97f0e43774df56e0240b7aeade";
     static volatile bool cancelled;
     static bool busy;
 
@@ -56,6 +59,7 @@ static class Setup
             else if (l.StartsWith("/menu=")) menu = a.Substring(6).Trim('"');
             else if (l.StartsWith("/key=")) key = a.Substring(5);
             else if (l.StartsWith("/ffurl=")) ffUrl = a.Substring(7).Trim('"');
+            else if (l.StartsWith("/denourl=")) denoUrl = a.Substring(9).Trim('"');
         }
         Application.EnableVisualStyles();
         try
@@ -76,9 +80,9 @@ static class Setup
     {
         bool had = Installed();
         Form f = NewForm(Name + " setup", 560, 300);
-        Label text = Lbl(f, had ? "Clips (no AI) is already installed here. Installing again replaces its files; your clips and downloads are never touched. ffmpeg is downloaded again (about 115 MB), so the internet is needed."
+        Label text = Lbl(f, had ? "Clips (no AI) is already installed here. Installing again replaces its files; your clips and downloads are never touched. ffmpeg and Deno are downloaded again (about 160 MB), so the internet is needed."
             : "Cut a long video into short vertical clips. No AI. It installs for you only, in the folder below, with its own Python and yt-dlp. "
-            + "Setup also downloads ffmpeg (free, GPL v3 licence, about 115 MB) from its builder, so the internet is needed this once.", 20, 18, 505, 78);
+            + "Setup also downloads ffmpeg (GPL v3 licence) and Deno (MIT licence), free, about 160 MB, from their makers: internet needed this once.", 20, 18, 505, 78);
         Lbl(f, "Install in", 20, 100, 200, 20).ForeColor = Dim;
         TextBox path = new TextBox(); path.Text = dir; path.SetBounds(20, 122, 400, 26);
         path.BackColor = Field; path.ForeColor = Fg; path.BorderStyle = BorderStyle.FixedSingle; f.Controls.Add(path);
@@ -115,7 +119,7 @@ static class Setup
                 if (cancelled) { f.Close(); return; }
                 if (e is FetchFailed)
                 {
-                    status.Text = "ffmpeg was not downloaded. Nothing was changed. Check the internet, then press Retry.";
+                    status.Text = "The download did not finish. Nothing was changed. Check the internet, then press Retry.";
                     go.Text = "Retry";
                     Tell("Clips setup", e.Message);
                 }
@@ -211,14 +215,23 @@ static class Setup
         bool first = !Installed();
         if (Directory.Exists(dir) && !File.Exists(Sub(dir, "install.log")) && Directory.GetFileSystemEntries(dir).Length > 0)
             throw new Exception("That folder already has other files in it. Choose an empty or new folder.");
-        string ffZip = Fetch(progress);      // first, so a failed download changes nothing
-        try { return Unpack(progress, first, ffZip); }
-        finally { try { File.Delete(ffZip); } catch (Exception) { } }
+        // both downloads first, so a failed one changes nothing
+        string ffZip = Fetch(progress, "ffmpeg", ffUrl, FfSha), denoZip = null;
+        try
+        {
+            denoZip = Fetch(progress, "Deno", denoUrl, DenoSha);
+            return Unpack(progress, first, ffZip, denoZip);
+        }
+        finally
+        {
+            try { File.Delete(ffZip); } catch (Exception) { }
+            try { if (denoZip != null) File.Delete(denoZip); } catch (Exception) { }
+        }
     }
 
-    static string Fetch(Progress progress)
+    static string Fetch(Progress progress, string name, string url, string sha)
     {
-        string zip = Path.Combine(Path.GetTempPath(), "clips-ffmpeg-" + Guid.NewGuid().ToString("N") + ".zip");
+        string zip = Path.Combine(Path.GetTempPath(), "clips-" + name.ToLowerInvariant() + "-" + Guid.NewGuid().ToString("N") + ".zip");
         Exception bad = null;
         long got = 0, size = 0;
         Thread t = new Thread((ThreadStart)delegate
@@ -226,7 +239,7 @@ static class Setup
             try
             {
                 ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;      // TLS 1.2
-                HttpWebRequest q = (HttpWebRequest)WebRequest.Create(ffUrl);
+                HttpWebRequest q = (HttpWebRequest)WebRequest.Create(url);
                 q.UserAgent = "ClipsSetup"; q.Timeout = 30000; q.ReadWriteTimeout = 30000;
                 using (WebResponse r = q.GetResponse())
                 using (Stream i = r.GetResponseStream())
@@ -245,18 +258,18 @@ static class Setup
         while (!t.Join(100))
         {
             long have = Interlocked.Read(ref got), all = Interlocked.Read(ref size);
-            if (progress != null) progress((int)(have / 1024), (int)(Math.Max(all, have) / 1024), "Downloading ffmpeg... " + (have / 1000000) + " MB");
+            if (progress != null) progress((int)(have / 1024), (int)(Math.Max(all, have) / 1024), "Downloading " + name + "... " + (have / 1000000) + " MB");
             if (cancelled) break;
         }
         string why = null;
         if (cancelled) why = "Cancelled.";
-        else if (bad != null) why = "ffmpeg could not be downloaded: " + bad.Message;
+        else if (bad != null) why = name + " could not be downloaded: " + bad.Message;
         else
         {
             using (FileStream s = File.OpenRead(zip))
             using (SHA256 h = SHA256.Create())
-                if (BitConverter.ToString(h.ComputeHash(s)).Replace("-", "").ToLowerInvariant() != FfSha)
-                    why = "The downloaded ffmpeg file is not the expected one (its checksum is wrong), so it was not used.";
+                if (BitConverter.ToString(h.ComputeHash(s)).Replace("-", "").ToLowerInvariant() != sha)
+                    why = "The downloaded " + name + " file is not the expected one (its checksum is wrong), so it was not used.";
         }
         if (why == null) return zip;
         t.Join(2000);
@@ -264,7 +277,7 @@ static class Setup
         throw new FetchFailed(why);
     }
 
-    static int Unpack(Progress progress, bool first, string ffZip)
+    static int Unpack(Progress progress, bool first, string ffZip, string denoZip)
     {
         if (!first) RemoveFiles();      // an older copy of this app: its own files only
         List<string> made = new List<string>();
@@ -299,6 +312,14 @@ static class Setup
                     made.Add(target);
                     ff.GetEntry(FfTop + take[i, 0]).ExtractToFile(target, true);
                 }
+            }
+            using (ZipArchive dz = ZipFile.OpenRead(denoZip))
+            {
+                if (progress != null) progress(0, 1, "Unpacking Deno...");
+                string target = Sub(dir, @"deno\deno.exe");
+                Directory.CreateDirectory(Path.GetDirectoryName(target));
+                made.Add(target);
+                dz.GetEntry("deno.exe").ExtractToFile(target, true);
             }
             string exe = Sub(dir, "uninstall.exe");
             File.Copy(Application.ExecutablePath, exe, true);
@@ -400,6 +421,8 @@ static class Setup
         }
         foreach (string pyc in Directory.Exists(dir) ? Directory.GetDirectories(dir, "__pycache__", SearchOption.AllDirectories) : new string[0])
             try { Directory.Delete(pyc, true); } catch (Exception) { }
+        // Deno's own small cache, which the app points into the install folder
+        if (Directory.Exists(Sub(dir, @"deno\cache"))) try { Directory.Delete(Sub(dir, @"deno\cache"), true); } catch (Exception) { }
         PruneEmpty(dir);
         Registry.CurrentUser.DeleteSubKeyTree(UninstallKey(), false);
     }
