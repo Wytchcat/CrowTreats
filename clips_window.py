@@ -384,6 +384,10 @@ class ClipsWindow:
                 return
             self.cancel.set()
             self.worker.join(10)
+        if any(getattr(w, "recording", None) for w in self.root.winfo_children()):
+            if not ask(self.root, "Recording", "A live stream is being recorded. Close anyway? The recorded parts stay in the "
+                       "downloads folder, not joined into one video.", yes="Close anyway", no="Keep recording"):
+                return
         self.stop_watching()
         self.root.destroy()
 

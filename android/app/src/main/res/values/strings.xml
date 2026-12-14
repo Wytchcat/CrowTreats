@@ -1,0 +1,35 @@
+<resources>
+    <string name="app_name">Clips (no AI)</string>
+    <string name="nothing_yet">Share a YouTube video to this app, paste a link, or choose a video on this phone.</string>
+    <string name="got_link">Link received. Choose the quality, then tap Fetch.</string>
+    <string name="not_youtube">That text has no YouTube link in it.</string>
+    <string name="one_video_please">That is a playlist or channel. Share one video from it.</string>
+    <string name="link_hint">YouTube video link</string>
+    <string name="fetch">Fetch</string>
+    <string name="rights_note">Only fetch videos you own or have permission to use; YouTube\'s terms restrict downloading otherwise.</string>
+    <string name="pick">Choose a video on this phone</string>
+    <string name="looking_up">Looking up the video</string>
+    <string name="opening">Opening the video</string>
+    <string name="ready_to_suggest">Video ready. Tap Suggest clips.</string>
+    <string name="suggest">Suggest clips</string>
+    <string name="measuring">Measuring the video</string>
+    <string name="clip_line">%1$d.  %2$s to %3$s  (%4$d s)</string>
+    <string name="watch">Watch</string>
+    <string name="cut">Cut ticked</string>
+    <string name="tick_first">Tick at least one clip first.</string>
+    <string name="cutting">Cutting</string>
+    <string name="saved_to">Saved in Movies, Clips.</string>
+    <string name="share">Share</string>
+    <string name="cancel">Cancel</string>
+    <string name="close">Close</string>
+    <string name="licences">Licences</string>
+    <string name="fetch_title">Fetch this video?</string>
+    <string name="fetch_length">Length: %1$s</string>
+    <string name="fetch_size">About %1$d MB to download. Free on this phone: %2$d MB.</string>
+    <string name="fetch_size_unknown">YouTube did not say how big it is. Free on this phone: %1$d MB.</string>
+    <string name="fetch_no_room">That is about %1$d MB and the phone has %2$d MB free. Free some space, or choose a lower quality.</string>
+    <string name="working">Working on your video</string>
+    <string name="shape_blur">Whole picture, blurred sides</string>
+    <string name="shape_crop">Cut to the middle</string>
+    <string name="shape_stack">Two people, one above the other</string>
+</resources>
