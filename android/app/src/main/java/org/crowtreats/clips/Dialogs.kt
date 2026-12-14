@@ -13,7 +13,7 @@ object Dialogs {
         AlertDialog.Builder(context).setTitle(title).setMessage(text).setPositiveButton(R.string.close, null).show()
 
     fun licences(context: Context): AlertDialog =
-        tell(context, context.getString(R.string.licences), listOf("About.txt", "GPL-3.0.txt", "Apache-2.0.txt").joinToString("\n\n") { name ->
+        tell(context, context.getString(R.string.licences), listOf("About.txt", "LGPL-2.1.txt", "Caption-libraries.txt", "Apache-2.0.txt").joinToString("\n\n") { name ->
             context.assets.open("licences/$name").bufferedReader().use { it.readText() }
         })
 }

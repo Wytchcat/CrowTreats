@@ -10,6 +10,12 @@ import clips_core as core
 
 CREATE_NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 
+# how clips are encoded and captioned here; the Android app sets its own (its ffmpeg is LGPL, without x264 or boxblur)
+VIDEO_ENCODE = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p"]
+BLUR = "boxblur=8:4"
+SUBS_OPTIONS = ""       # more options for the subtitles filter
+SUBS_STYLE = ""         # more of the caption style
+
 
 def find_ffmpeg(name="ffmpeg"):
     """In the folder CLIPS_FFMPEG_DIR names, if it is set; else the one installed beside the app; else on the PATH."""
@@ -191,19 +197,19 @@ def build_cut_command(src, dst, start, end, *, reframe="blur", srt_path=None, ff
         chain = "[0:v]split[l][r];[l]%s[t];[r]%s[b];[t][b]vstack[v0]" % (half % "0", half % "iw/2")
     elif reframe == "blur":
         # the background is blurred as a small copy and enlarged: looks the same, several times faster
-        chain = ("[0:v]split[a][b];[a]scale=270:480:force_original_aspect_ratio=increase,crop=270:480,boxblur=8:4,"
+        chain = ("[0:v]split[a][b];[a]scale=270:480:force_original_aspect_ratio=increase,crop=270:480,%s,"
                  "scale=1080:1920[bg];[b]scale=1080:1920:force_original_aspect_ratio=decrease:force_divisible_by=2[fg];"
-                 "[bg][fg]overlay=(W-w)/2:(H-h)/2[v0]")
+                 "[bg][fg]overlay=(W-w)/2:(H-h)/2[v0]") % BLUR
     else:
         raise core.ClipsError("Unknown reframe mode: %s" % reframe)
     last = "v0"
     if srt_path:
         style = "FontSize=14,Alignment=2,MarginV=160,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BorderStyle=1,Outline=3"
-        chain += ";[v0]subtitles='%s':force_style='%s'[v1]" % (_esc_filter_path(srt_path), style)
+        chain += ";[v0]subtitles='%s'%s:force_style='%s'[v1]" % (_esc_filter_path(srt_path), SUBS_OPTIONS, style + SUBS_STYLE)
         last = "v1"
     return [ffmpeg, "-nostdin", "-y", "-v", "error", "-ss", "%.3f" % start, "-t", "%.3f" % (end - start), "-hwaccel", "auto", "-i", src,
-            "-filter_complex", chain, "-map", "[%s]" % last, "-map", "0:a?", "-c:v", "libx264", "-preset", "veryfast",
-            "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", dst]
+            "-filter_complex", chain, "-map", "[%s]" % last, "-map", "0:a?"] + VIDEO_ENCODE + [
+            "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", dst]
 
 
 def cut_clips(src, outdir, picks, *, cues=(), reframe="blur", overwrite=False, cancel=None, progress=None):

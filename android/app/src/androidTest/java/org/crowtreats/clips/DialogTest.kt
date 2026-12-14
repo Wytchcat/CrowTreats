@@ -36,7 +36,7 @@ class DialogTest {
             wait()
             sc.onActivity {
                 val text = box!!.findViewById<TextView>(android.R.id.message)!!.text.toString()
-                assertTrue(listOf("yt-dlp", "GNU GENERAL PUBLIC LICENSE", "Apache License").all { w -> w in text })
+                assertTrue(listOf("yt-dlp", "GNU LESSER GENERAL PUBLIC LICENSE", "Apache License").all { w -> w in text })
                 box!!.dismiss()
             }
         }
