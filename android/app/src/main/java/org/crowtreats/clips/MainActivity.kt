@@ -8,6 +8,7 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
 import android.provider.OpenableColumns
 import android.view.View
 import android.widget.ArrayAdapter
@@ -57,6 +58,7 @@ class MainActivity : AppCompatActivity() {
         button(R.id.cut) { cut() }
         button(R.id.cancel) { Jobs.cancel(this) }
         button(R.id.licences) { Dialogs.licences(this) }
+        button(R.id.update) { offerUpdate() }
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) askNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -122,6 +124,33 @@ class MainActivity : AppCompatActivity() {
         return com.chaquo.python.Python.getInstance().getModule("clips_fetch")
     }
 
+    private fun offerUpdate() {
+        val app = applicationContext
+        Jobs.run(app, getString(R.string.checking), { _ -> fetcher(app).callAttr("version").toString() }) { result ->
+            result.onSuccess {
+                Work.message = ""
+                Dialogs.ask(this, getString(R.string.update_title), getString(R.string.update_text, it), getString(R.string.update), getString(R.string.cancel)) { update() }
+            }.onFailure { Work.message = Jobs.why(it) }
+        }
+    }
+
+    private fun update() {
+        val app = applicationContext
+        Jobs.run(app, getString(R.string.updating), { _ -> fetcher(app).callAttr("update").toString() }) { result ->
+            result.onSuccess {
+                val got = JSONObject(it)
+                Work.message = getString(if (got.getBoolean("changed")) R.string.updated else R.string.already_newest, got.getString("version"))
+            }.onFailure { Work.message = Jobs.why(it) }
+        }
+    }
+
+    /** Before a long job, say so if the battery is low and the phone is not charging. */
+    private fun withBattery(go: () -> Unit) {
+        val low = Phone.lowBattery(this)
+        if (low == null) go()
+        else Dialogs.ask(this, getString(R.string.battery_title), getString(R.string.battery_text, low), getString(R.string.go_on), getString(R.string.cancel), go)
+    }
+
     /** Say how long and how big before anything is downloaded. */
     private fun offer(url: String, quality: String, found: JSONObject) {
         val folder = File(getExternalFilesDir(null) ?: filesDir, "downloads").apply { mkdirs() }
@@ -132,6 +161,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val lines = listOfNotNull(
+            Phone.lowBattery(this)?.let { getString(R.string.battery_text, it) },
             found.getString("title"),
             found.getInt("seconds").takeIf { it > 0 }?.let { getString(R.string.fetch_length, clock(it.toDouble())) },
             if (size > 0) getString(R.string.fetch_size, size, free) else getString(R.string.fetch_size_unknown, free),
@@ -157,10 +187,21 @@ class MainActivity : AppCompatActivity() {
     private fun useVideo(uri: Uri) {
         val app = applicationContext
         var name = uri.lastPathSegment?.substringAfterLast('/') ?: "video"
+        var size = 0L
         runCatching {
-            app.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
-                if (it.moveToFirst() && !it.isNull(0)) name = it.getString(0)
+            app.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use {
+                if (it.moveToFirst()) {
+                    if (!it.isNull(0)) name = it.getString(0)
+                    if (!it.isNull(1)) size = it.getLong(1)
+                }
             }
+        }
+        // the copy of the video opened before is deleted first, so its room counts as free
+        val old = File(cacheDir, "picked").listFiles()?.sumOf { it.length() } ?: 0L
+        val free = cacheDir.usableSpace + old
+        if (size + Phone.SPARE > free) {
+            Dialogs.tell(this, getString(R.string.space_title), getString(R.string.open_no_room, size / 1_000_000, free / 1_000_000))
+            return
         }
         val safe = name.replace(Regex("[^\\w .()\\[\\]-]"), "_").takeLast(80)
         Jobs.run(app, getString(R.string.opening), { _ ->
@@ -186,6 +227,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun suggest() {
+        withBattery { measure() }
+    }
+
+    private fun measure() {
         val video = Work.video ?: return
         val app = applicationContext
         val subs = Work.subs
@@ -214,6 +259,17 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val numbers = Work.ticked.toList()
+        val seconds = numbers.sumOf { Work.suggestions[it].end - Work.suggestions[it].start }
+        val need = Phone.bytesToCut(seconds)
+        val free = minOf(cacheDir.usableSpace, Environment.getExternalStorageDirectory().usableSpace)
+        if (need > free) {
+            Dialogs.tell(this, getString(R.string.space_title), getString(R.string.cut_no_room, need / 1_000_000, free / 1_000_000))
+            return
+        }
+        withBattery { cutNow(video, numbers) }
+    }
+
+    private fun cutNow(video: File, numbers: List<Int>) {
         val picks = JSONArray()
         for (i in numbers) picks.put(JSONObject().put("start", Work.suggestions[i].start).put("end", Work.suggestions[i].end))
         val shape = shapes[findViewById<Spinner>(R.id.shape).selectedItemPosition]
@@ -260,7 +316,7 @@ class MainActivity : AppCompatActivity() {
         if (state.of > 0.0) bar.progress = (1000 * state.done / state.of).toInt()
         bar.progressTintList = ColorStateList.valueOf(Color.parseColor("#e8833a"))
         show(R.id.cancel, busy)
-        for (id in listOf(R.id.fetch, R.id.pick)) findViewById<View>(id).isEnabled = !busy
+        for (id in listOf(R.id.fetch, R.id.pick, R.id.update)) findViewById<View>(id).isEnabled = !busy
         text(R.id.videoName, Work.title)
         show(R.id.videoName, Work.title.isNotEmpty())
         show(R.id.suggest, Work.video != null && !busy)

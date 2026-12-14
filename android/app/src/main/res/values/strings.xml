@@ -32,4 +32,17 @@
     <string name="shape_blur">Whole picture, blurred sides</string>
     <string name="shape_crop">Cut to the middle</string>
     <string name="shape_stack">Two people, one above the other</string>
+    <string name="checking">Checking yt-dlp</string>
+    <string name="update_title">Update yt-dlp</string>
+    <string name="update_text">You have yt-dlp %1$s. It is the part that fetches from YouTube, and YouTube changes often. Updating downloads the newest one from its GitHub releases (a few MB) and uses it only if it matches its published checksum.</string>
+    <string name="update">Update</string>
+    <string name="updating">Downloading yt-dlp</string>
+    <string name="updated">yt-dlp is now %1$s.</string>
+    <string name="already_newest">yt-dlp %1$s is already the newest.</string>
+    <string name="battery_title">Battery is low</string>
+    <string name="battery_text">The battery is at %1$d%% and the phone is not charging. This can take a while: plug it in if you can.</string>
+    <string name="go_on">Go on</string>
+    <string name="space_title">Not enough space</string>
+    <string name="cut_no_room">Those clips need about %1$d MB and the phone has %2$d MB free. Free some space, or tick fewer.</string>
+    <string name="open_no_room">That video is %1$d MB and the phone has %2$d MB free. Free some space first.</string>
 </resources>

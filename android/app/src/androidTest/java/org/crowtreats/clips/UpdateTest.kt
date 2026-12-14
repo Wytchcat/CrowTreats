@@ -1,0 +1,25 @@
+package org.crowtreats.clips
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.chaquo.python.Python
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+
+/** The yt-dlp update against a made-up release, no network: a wrong checksum changes nothing, a right one is used. */
+@RunWith(AndroidJUnit4::class)
+class UpdateTest {
+    @Test fun checksumDecidesAndTheNewOneIsUsed() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val app = instrumentation.targetContext
+        Engine.get(app)
+        val script = File(app.cacheDir, "check/clips_update_check.py").apply { parentFile!!.mkdirs() }
+        instrumentation.context.assets.open(script.name).use { from -> script.outputStream().use { from.copyTo(it) } }
+        val python = Python.getInstance()
+        python.getModule("sys")["path"]!!.callAttr("append", script.parent)
+        val report = python.getModule("clips_update_check").callAttr("run").toString()
+        assertEquals("bad refused, 2026.12.12; good True 2099.1.1; again False; reloaded 2099.1.1; damaged 2026.12.12", report)
+    }
+}
