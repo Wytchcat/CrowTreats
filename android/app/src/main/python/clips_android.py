@@ -23,7 +23,7 @@ def setup(native_dir, bin_dir):
             os.remove(link)          # the app's folder moves when the app is updated
         os.symlink(os.path.join(native_dir, "lib%s.so" % name), link)
     os.environ["CLIPS_FFMPEG_DIR"] = bin_dir
-    fx.VIDEO_ENCODE = ["-c:v", "h264_mediacodec", "-b:v", "8M", "-pix_fmt", "nv12"]
+    fx.VIDEO_ENCODE = ["-c:v", "h264_mediacodec", "-ndk_codec", "1", "-ndk_async", "1", "-b:v", "8M", "-pix_fmt", "nv12"]
     fx.BLUR = "gblur=sigma=12"
     fonts = os.path.join(bin_dir, "fonts")      # only this one font: loading every phone font would take much memory
     os.makedirs(fonts, exist_ok=True)
@@ -65,10 +65,10 @@ def cut(video, picks_json, shape, out_dir, listener):
 
 
 def _lower_half(ff, path):
-    """One grey frame's lower half, small, to see whether captions were drawn."""
+    """One grey frame's middle half (where the captions sit), small, to see whether they were drawn."""
     raw = path + ".gray"
     rc, _, err = fx._run([ff, "-nostdin", "-y", "-v", "error", "-ss", "2", "-i", path, "-frames:v", "1",
-                          "-vf", "crop=iw:ih/2:0:ih/2,scale=270:240,format=gray", "-f", "rawvideo", raw])
+                          "-vf", "crop=iw:ih/2:0:ih/4,scale=270:240,format=gray", "-f", "rawvideo", raw])
     if rc != 0:
         raise core.ClipsError("frame: " + err[-300:])
     with open(raw, "rb") as f:

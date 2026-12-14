@@ -80,7 +80,7 @@ EOF
     cd "$B"/freetype-*
     mkdir obj
     for f in src/autofit/autofit.c src/base/ftbase.c src/base/ftbbox.c src/base/ftbitmap.c src/base/ftdebug.c src/base/ftglyph.c \
-             src/base/ftinit.c src/base/ftmm.c src/base/ftstroke.c src/base/ftsynth.c src/base/ftsystem.c src/cff/cff.c \
+             src/base/ftinit.c src/base/ftmm.c src/base/ftstroke.c src/base/ftsynth.c src/base/ftsystem.c src/base/fttype1.c src/cff/cff.c \
              src/cid/type1cid.c src/psaux/psaux.c src/pshinter/pshinter.c src/psnames/psnames.c src/raster/raster.c \
              src/sfnt/sfnt.c src/smooth/smooth.c src/truetype/truetype.c src/type1/type1.c src/type42/type42.c src/sdf/sdf.c \
              src/svg/svg.c src/bdf/bdf.c src/pcf/pcf.c src/pfr/pfr.c src/winfonts/winfnt.c src/gzip/ftgzip.c src/lzw/ftlzw.c; do
