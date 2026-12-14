@@ -43,16 +43,40 @@ def cancel():
     CANCEL.set()
 
 
-def suggest(video, subs, listener):
-    """Measure the video and return up to 20 suggestions, as JSON. listener.progress(done, of, what)."""
+def defaults():
+    """What the options start as, taken from the PC tool's own presets."""
+    return json.dumps({"presets": core.PRESETS, "default": core.DEFAULT_PRESET})
+
+
+def read_weights(path):
+    """A weights file, as on the PC: only the known signals are taken."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            w = {k: float(v) for k, v in json.load(f).items() if k in core.PRESETS[core.DEFAULT_PRESET]}
+    except (OSError, ValueError, TypeError, AttributeError):
+        raise core.ClipsError("That file is not a weights file, so nothing was changed.")
+    return json.dumps(w)
+
+
+def suggest(video, subs, hints, chat, options, listener):
+    """Measure the video and return suggestions, as JSON. options holds preset, weights, min_len, max_len, count and
+    spread, as the PC window passes them. listener.progress(done, of, what)."""
     global _cues
+    o = json.loads(options)
+    count = int(o["count"])
     m = fx.measure(video, cancel=CANCEL, progress=lambda done, of, what: listener.progress(float(done), float(of), what))
-    cues, hint_times, hint_words, chat, notes = fx.load_inputs(video, m, subs or None, cancel=CANCEL)
-    found = core.suggest(m, count=100000, hint_times=hint_times, hint_words=hint_words, chat=chat, cues=cues)
+    cues, hint_times, hint_words, times, notes = fx.load_inputs(video, m, subs or None, hints or None, chat or None, cancel=CANCEL)
+    found = core.distinct(core.suggest(m, preset=o["preset"], weights=o["weights"], min_len=float(o["min_len"]),
+                                       max_len=float(o["max_len"]), spread=bool(o["spread"]), hint_times=hint_times,
+                                       hint_words=hint_words, chat=times, cues=cues,
+                                       count=count if o["spread"] else 100000), count)
     if not found:
         raise core.ClipsError("Nothing to clip: no stretch fits the length range.")
     _cues = cues
-    return json.dumps({"notes": notes, "clips": [{"start": c["start"], "end": c["end"], "why": c["why"]} for c in core.distinct(found, 20)]})
+    ticked = [c["rank"] for c in core.pick_best([c for c in found if not c["sig"]["flashing"]], 5)]
+    return json.dumps({"notes": notes, "ticked": ticked,
+                       "clips": [{"start": c["start"], "end": c["end"], "why": c["why"], "overlaps": c["overlaps"],
+                                  "flashing": bool(c["sig"]["flashing"])} for c in found]})
 
 
 def cut(video, picks_json, shape, out_dir, listener):
