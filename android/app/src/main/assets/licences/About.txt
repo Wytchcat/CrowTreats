@@ -1,0 +1,10 @@
+Parts of this app and their licences
+
+yt-dlp 2026.12.12 (fetches from YouTube): Unlicense, public domain. github.com/yt-dlp/yt-dlp
+FFmpeg (reads and cuts video), packed by youtubedl-android 0.18.1: GNU GPL version 3, full text below.
+  github.com/yausername/youtubedl-android and ffmpeg.org
+Chaquopy 17.2.0 (runs Python in the app): MIT. chaquo.com/chaquopy
+Python 3.13: Python Software Foundation Licence. python.org/psf/license
+AndroidX libraries and the Kotlin library: Apache License 2.0, full text below.
+
+The app uses no AI.
