@@ -3,7 +3,6 @@
     <string name="nothing_yet">Share a YouTube video to this app, paste a link, or choose a video on this phone.</string>
     <string name="got_link">Link received. Choose the quality, then tap Fetch.</string>
     <string name="not_youtube">That text has no YouTube link in it.</string>
-    <string name="one_video_please">That is a playlist or channel. Share one video from it.</string>
     <string name="link_hint">YouTube video link</string>
     <string name="fetch">Fetch</string>
     <string name="rights_note">Only fetch videos you own or have permission to use; YouTube\'s terms restrict downloading otherwise.</string>
@@ -63,4 +62,12 @@
     <string name="flashing_text">This stretch has very fast scene changes. Play it anyway?</string>
     <string name="play">Play</string>
     <string name="dont_play">Don\'t play</string>
+    <string name="pick_videos">Tick the videos you want (%1$d)</string>
+    <string name="tick_videos">Tick the videos you want first.</string>
+    <string name="batch_size">Fetch %1$d videos, roughly %2$.1f GB? Free on this phone: %3$.1f GB.</string>
+    <string name="batch_no_room">Those are roughly %1$.1f GB and the phone has %2$.1f GB free. Tick fewer, or choose a lower quality.</string>
+    <string name="video_of">Video %1$d of %2$d:</string>
+    <string name="fetched_all">Fetched %1$d videos. The last one is open; the others are under Fetched videos.</string>
+    <string name="fetched_title">Fetched videos</string>
+    <string name="fetched_none">Nothing has been fetched yet.</string>
 </resources>

@@ -12,6 +12,19 @@ object Dialogs {
     fun tell(context: Context, title: String, text: String): AlertDialog =
         AlertDialog.Builder(context).setTitle(title).setMessage(text).setPositiveButton(R.string.close, null).show()
 
+    /** Tick any number of rows. */
+    fun pick(context: Context, title: String, rows: List<String>, yes: String, no: String, onYes: (List<Int>) -> Unit): AlertDialog {
+        val ticked = sortedSetOf<Int>()
+        return AlertDialog.Builder(context).setTitle(title)
+            .setMultiChoiceItems(rows.toTypedArray(), null) { _, i, on -> if (on) ticked.add(i) else ticked.remove(i) }
+            .setPositiveButton(yes) { _, _ -> onYes(ticked.toList()) }.setNegativeButton(no, null).show()
+    }
+
+    /** Tap one row. */
+    fun one(context: Context, title: String, rows: List<String>, no: String, onPick: (Int) -> Unit): AlertDialog =
+        AlertDialog.Builder(context).setTitle(title).setItems(rows.toTypedArray()) { _, i -> onPick(i) }
+            .setNegativeButton(no, null).show()
+
     fun licences(context: Context): AlertDialog =
         tell(context, context.getString(R.string.licences), listOf("About.txt", "LGPL-2.1.txt", "Caption-libraries.txt", "Apache-2.0.txt").joinToString("\n\n") { name ->
             context.assets.open("licences/$name").bufferedReader().use { it.readText() }
