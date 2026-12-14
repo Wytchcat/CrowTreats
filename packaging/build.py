@@ -65,7 +65,9 @@ Parts inside this install, each under its own licence (see the LICENSES folder n
   Python 3.12 (PSF licence), yt-dlp (Unlicense), and ffmpeg 9.0.2 (GPL v3), which setup downloads from its builder.
   Where to get their source code, and our written offer of it: LICENSES\\SOURCES.txt and SOURCE-OFFER.txt
 
-Get from YouTube fetches only what you ask for, with no cookies or logins, and only subtitles the creator uploaded.
+Get from YouTube fetches only what you ask for, and only subtitles the creator uploaded. It is not signed in unless you
+choose a browser under Sign in; then your YouTube sign-in is read from that browser on this computer and sent only to
+YouTube. This program never asks for or stores a password.
 Only fetch videos you own or have permission to use; YouTube's terms restrict downloading otherwise.
 Apart from setup fetching ffmpeg once, it is the only part of this program that uses the internet.
 """

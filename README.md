@@ -39,10 +39,36 @@ Shape: `blur` (the whole picture over a blurred copy), `crop` (the middle), or `
 left half on top, right half below. It is your choice per run; nothing looks for faces.
 
 **YouTube.** "Get from YouTube..." fetches one video (or the ticked videos of a playlist or channel list) with yt-dlp,
-with no cookies or logins, and only the subtitles the creator uploaded. On the command line, give a video link in
+and only the subtitles the creator uploaded. On the command line, give a video link in
 place of the file. Only fetch videos you own or have permission to use; YouTube's terms restrict downloading
 otherwise. `clips_youtube.py` is the only file that uses the network. yt-dlp is looked for in `CLIPS_YTDLP`, beside
 the installed app, in `Documents\yt-dlp`, then on PATH.
+
+### Live streams
+
+Paste the stream's link and press **Get**.
+- A stream that has **ended** is fetched like any video. This can fail for a while after it ends, while YouTube is
+  still processing it.
+- A stream that is **live now** is recorded from its start (as far back as YouTube still offers). The window shows
+  *LIVE, still recording*. **Use what's recorded so far** makes a copy to cut clips from while the recording goes on;
+  **Stop recording** ends it and keeps it.
+- Each recording also keeps its working parts in a folder named `live-...` next to the video. Once the recorded video
+  plays, you may delete that folder.
+
+### Signing in (members-only, private or age-restricted videos)
+
+Public and unlisted videos need no sign-in, so leave it at **Not signed in**. Otherwise:
+1. Sign in to YouTube in a web browser on the same PC, the way you always do. Firefox works best.
+2. In the Get from YouTube window, choose that browser under **Sign in to YouTube**.
+3. Fetch one video at a time.
+
+What this does: when you press Get, yt-dlp reads your YouTube sign-in (the browser's *cookies*, the small record that
+keeps you signed in) from that browser and sends it only to YouTube. The app never asks for or sees your password and
+saves no copy. The choice goes back to **Not signed in** each time the window is opened.
+
+Know the risk: YouTube can restrict or ban an account that downloads with other programs. Use it for your own videos,
+gently. Chrome and Edge usually lock and encrypt their sign-in so that other programs cannot read it; if the app says
+so, sign in with Firefox instead. If you are the video's owner, YouTube Studio's own Download avoids all of this.
 
 ffmpeg (with ffprobe) must be on the PATH, or set the environment variable `CLIPS_FFMPEG_DIR` to the folder holding both.
 
