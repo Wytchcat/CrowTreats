@@ -11,8 +11,8 @@ Cuts a long local video into short vertical (9:16) clips. No AI model. The clip 
 
 ## Install (Windows, the easy way)
 
-1. Get `ClipsSetup.exe` and the `source-offer` folder that comes with it (they are sent together). The PC needs the
-   internet while installing.
+1. **[Download ClipsSetup.exe](https://github.com/Wytchcat/CrowTreats/releases/latest/download/ClipsSetup.exe)**. No
+   PowerShell and no Python needed. The PC needs the internet while installing.
 2. Double-click `ClipsSetup.exe`. If Windows shows "Windows protected your PC", click **More info**, then **Run anyway**
    (the file is not code-signed).
 3. Follow the setup window. It downloads two free programs the tool needs, ffmpeg (video) and Deno (for some YouTube formats), about 160 MB, then installs
@@ -76,7 +76,6 @@ Captions come only from an existing subtitle track or `--subs`; with none, no ca
 Tests: `python tests/test_clips.py` (35; the real-ffmpeg ones skip if ffmpeg is missing) and
 `python tests/test_window.py` (Windows only; runs on a hidden desktop, so nothing shows on screen).
 Not yet built: sound-repeat matching.
-Source of the plan: Smithy proposal 2026-12-02 (standalone, no AI), decisions in Proposal 6/3 of Othos main.
 
 ## Installer for another computer
 
