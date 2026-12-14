@@ -51,6 +51,6 @@ window test 0 failed).
 - Nothing may flash on screen: window tests on a hidden desktop, the virtual phone windowless only.
 
 ## Only you can do
-- Real sign-in and live-stream test on the client's PC (needs Firefox).
+- Real sign-in and live-stream test on the client's PC (Chrome or Opera, in the app's own sign-in window; never tried with a real account).
 - Test on a real phone.
 - Code-signing choice; the client's approval of the AI model.

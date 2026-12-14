@@ -293,10 +293,13 @@ def child():
     yw = [x for x in root.winfo_children() if x not in before][0]
     pump(seconds=0.3)
     check("sign-in starts off, with no sign-in note", yw.sign.get() == "Not signed in" and not yw.browser() and not yw.sign_note.winfo_ismapped())
-    yw.sign.set("Firefox")
+    import clips_signin
+    asked, real_sign_in = [], clips_signin.sign_in
+    clips_signin.sign_in = lambda browser, cancel=None: asked.append(browser) or "# Netscape HTTP Cookie File\n"
+    yw.sign.set("Opera")
     yw.signed()
     pump(seconds=0.3)
-    check("choosing a browser shows what signed in means", yw.browser() == "firefox" and yw.sign_note.winfo_ismapped() and "password" in yw.sign_note.cget("text"))
+    check("choosing a browser shows what signed in means", yw.browser() == "opera" and yw.sign_note.winfo_ismapped() and "password" in yw.sign_note.cget("text"))
     yw.link.set("https://youtu.be/abcdefghijk")
     yw.folder.set(os.path.join(d, "live"))
     yw.go()
@@ -317,8 +320,11 @@ def child():
     with open(os.path.join(d, "args.json"), encoding="utf-8") as f:
         import json
         said = json.load(f)
-    check("signed in means that browser's session, and no password or cookie file",
-          said[said.index("--cookies-from-browser") + 1] == "firefox" and not {"--cookies", "--username", "--password"} & set(said))
+    jar = said[said.index("--cookies") + 1]
+    check("signed in: the sign-in window once, its cookie file deleted after, the everyday browser never read",
+          asked == ["opera"] and not os.path.exists(jar) and yw.cookies is None and "--no-cookies-from-browser" in said
+          and not {"--cookies-from-browser", "--username", "--password"} & set(said), (asked, jar))
+    clips_signin.sign_in = real_sign_in
     yw.close()
     del os.environ["FAKE_LIVE"], os.environ["FAKE_SECONDS"]
     fx.find_ffmpeg = fx_find

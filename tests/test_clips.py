@@ -1,4 +1,4 @@
-import hashlib, os, shutil, socket, subprocess, sys, tempfile, unittest
+import glob, hashlib, os, shutil, socket, subprocess, sys, tempfile, unittest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import hashlib
 import io
@@ -196,8 +196,8 @@ class Launcher(unittest.TestCase):
 class NoAIorNetwork(unittest.TestCase):
     def test_code_has_no_model_or_network_calls(self):
         bad = ["import socket", "urllib", "requests", "http.client", "torch", "whisper", "onnx", "transformers", "llama", "openai", "ftplib", "smtplib", "urlopen"]
-        # clips_youtube.py is the one file allowed to use the network
-        for f in sorted(x for x in os.listdir(HERE) if x.endswith((".py", ".pyw")) and x != "clips_youtube.py"):
+        # clips_youtube.py uses the network; clips_signin.py talks to the browser window it opens, on this computer only
+        for f in sorted(x for x in os.listdir(HERE) if x.endswith((".py", ".pyw")) and x not in ("clips_youtube.py", "clips_signin.py")):
             src = open(os.path.join(HERE, f), encoding="utf-8").read().lower()
             for b in bad:
                 self.assertNotIn(b.lower(), src, "%s mentions %s" % (f, b))
@@ -256,35 +256,34 @@ class YouTube(unittest.TestCase):
         with open(os.path.join(self.d, "args.json"), encoding="utf-8") as f:
             return json.load(f)
 
-    def test_signed_in_only_when_a_browser_is_chosen(self):
-        for name in ("firefox", "edge", "chrome"):
-            self.yt.fetch("https://youtu.be/abcdefghijk", self.d, browser=name)
-            a = self.args()
-            self.assertEqual(a[a.index("--cookies-from-browser") + 1], name)
-            self.assertNotIn("--no-cookies-from-browser", a)
-            for never in ("--cookies", "--username", "--password", "--netrc"):
-                self.assertNotIn(never, a)       # no password, and no cookie file is written
-        for bad in ("opera; calc", "Firefox", "--exec"):
-            with self.assertRaises(core.ClipsError, msg=bad):
-                self.yt.fetch("https://youtu.be/abcdefghijk", self.d, browser=bad)
+    def test_signed_in_only_with_the_sign_in_file(self):
+        jar = os.path.join(self.d, "jar.txt")
+        open(jar, "w").close()
+        self.yt.fetch("https://youtu.be/abcdefghijk", self.d, cookies=jar)
+        a = self.args()
+        self.assertEqual(a[a.index("--cookies") + 1], jar)
+        self.assertIn("--no-cookies-from-browser", a)      # the everyday browser is never read
+        for never in ("--cookies-from-browser", "--no-cookies", "--username", "--password", "--netrc"):
+            self.assertNotIn(never, a)
+        with self.assertRaises(core.ClipsError):
+            self.yt.fetch("https://youtu.be/abcdefghijk", self.d, cookies=os.path.join(self.d, "gone.txt"))
         self.assertEqual(self.yt.live_status("https://youtu.be/abcdefghijk"), "not_live")
         with open(os.path.join(self.d, "live_args.json"), encoding="utf-8") as f:
-            self.assertIn("--no-cookies-from-browser", json.load(f))
+            self.assertIn("--no-cookies", json.load(f))
 
     def test_sign_in_problems_are_said_plainly(self):
-        for said, browser, want in (("Could not copy Chrome cookie database.", "chrome", "Close Google Chrome"),
-                                    ("Failed to decrypt with DPAPI.", "edge", "choose Firefox"),
-                                    ("could not find firefox cookies database", "firefox", "was not found"),
-                                    ("Join this channel to get access to members-only content", "", "Choose the browser"),
-                                    ("Sign in to confirm your age", "firefox", "may not watch"),
-                                    ("Sign in to confirm you are not a bot", "", "Choose the browser")):
+        jar = os.path.join(self.d, "jar.txt")
+        open(jar, "w").close()
+        for said, cookies, want in (("Join this channel to get access to members-only content", "", "Choose Chrome or Opera"),
+                                    ("Sign in to confirm your age", jar, "may not watch"),
+                                    ("Sign in to confirm you are not a bot", "", "Choose Chrome or Opera")):
             os.environ["FAKE_MODE"] = "say:" + said
             with self.assertRaisesRegex(core.ClipsError, want, msg=said):
-                self.yt.fetch("https://youtu.be/abcdefghijk", self.d, browser=browser)
+                self.yt.fetch("https://youtu.be/abcdefghijk", self.d, cookies=cookies)
         # an ordinary error is passed on as it is, not turned into a sign-in one
         os.environ["FAKE_MODE"] = "say:Video unavailable"
         with self.assertRaises(core.ClipsError) as got:
-            self.yt.fetch("https://youtu.be/abcdefghijk", self.d, browser="chrome")
+            self.yt.fetch("https://youtu.be/abcdefghijk", self.d, cookies=jar)
         self.assertNotIn("sign", str(got.exception).lower())
 
     def test_a_live_stream_is_recorded_until_stopped_and_usable_on_the_way(self):
@@ -533,6 +532,66 @@ class RealFfmpeg(unittest.TestCase):
             self.assertEqual(clips_cli.main([self.v, "--suggest", "3", "--max-len", "30"]), 0)
         finally:
             socket.socket = real
+
+
+
+class SignInTest(unittest.TestCase):
+    """The app's own sign-in window. The browser part runs a real headless Chrome with an empty profile and made-up
+    cookies, so no window shows and no account is touched."""
+    GOOD = [{"domain": ".youtube.com", "name": "LOGIN_INFO", "value": "a", "secure": True, "httpOnly": True, "expires": 2e9},
+            {"domain": ".youtube.com", "name": "SAPISID", "value": "b", "path": "/", "secure": True, "expires": 2e9}]
+
+    def test_only_a_youtube_sign_in_counts(self):
+        import clips_signin as si
+        self.assertTrue(si.signed_in(self.GOOD))
+        self.assertFalse(si.signed_in(self.GOOD[:1]))
+        self.assertFalse(si.signed_in(self.GOOD[1:]))
+        for domain in (".google.com", ".evilyoutube.com", ".youtube.com.evil.example"):
+            self.assertFalse(si.signed_in([dict(c, domain=domain) for c in self.GOOD]), domain)
+
+    def test_only_youtube_and_google_cookies_are_kept(self):
+        import clips_signin as si
+        others = [{"domain": d, "name": "x", "value": "no"} for d in ("example.com", ".notgoogle.com", "google.com.evil.example")]
+        broken = [{"domain": ".youtube.com", "name": "x", "value": "a\nb"}]
+        text = si.netscape(self.GOOD + others + broken + [{"domain": "accounts.google.com", "name": "S", "value": "v", "expires": -1}])
+        rows = [r.split("\t") for r in text.splitlines()[1:]]
+        self.assertEqual([r[5] for r in rows], ["LOGIN_INFO", "SAPISID", "S"])
+        self.assertEqual(rows[0][0], "#HttpOnly_.youtube.com")
+        self.assertEqual(rows[2][1:5], ["FALSE", "/", "FALSE", "0"])
+
+    def test_the_cookie_file_is_gone_after_use(self):
+        import clips_signin as si
+        with si.cookie_file("abc") as path:
+            self.assertTrue(os.path.isfile(path))
+        self.assertFalse(os.path.exists(os.path.dirname(path)))
+        with si.cookie_file("") as path:
+            self.assertEqual(path, "")
+
+    def test_a_real_browser_hands_over_the_sign_in_and_leaves_nothing(self):
+        import clips_signin as si
+        if not si.find("chrome"):
+            self.skipTest("Chrome not installed")
+        seen = {}
+
+        def pretend(tools):
+            seen["profiles"] = glob.glob(os.path.join(tempfile.gettempdir(), si.PROFILE + "*"))
+            tools.call("Storage.setCookies", cookies=[dict(c, path="/") for c in self.GOOD]
+                       + [{"domain": ".example.com", "name": "other", "value": "no", "path": "/"}])
+        text = si.sign_in("chrome", page="about:blank", extra=["--headless=new"], ready=pretend)
+        self.assertIn("LOGIN_INFO\ta", text)
+        self.assertNotIn("example.com", text)
+        self.assertEqual(len(seen["profiles"]), 1)
+        self.assertFalse(os.path.exists(seen["profiles"][0]))
+
+    def test_cancel_closes_the_window(self):
+        import threading
+        import clips_signin as si
+        if not si.find("chrome"):
+            self.skipTest("Chrome not installed")
+        stop = threading.Event()
+        with self.assertRaisesRegex(core.ClipsError, "Cancelled"):
+            si.sign_in("chrome", stop, page="about:blank", extra=["--headless=new"], ready=lambda tools: stop.set())
+        self.assertEqual(glob.glob(os.path.join(tempfile.gettempdir(), si.PROFILE + "*")), [])
 
 
 if __name__ == "__main__":
