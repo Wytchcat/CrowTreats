@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">Clips (no AI)</string>
+    <string name="nothing_yet">Share a YouTube video to this app, or paste a link.</string>
+    <string name="got_link">YouTube link received:</string>
+    <string name="got_video">Video received:</string>
+    <string name="not_youtube">That text has no YouTube link in it.</string>
+</resources>
