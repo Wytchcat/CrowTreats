@@ -21,8 +21,8 @@ class ShareIntentTest {
         }
         ActivityScenario.launch<MainActivity>(intent).use { sc ->
             sc.onActivity { a ->
-                val t = a.findViewById<TextView>(R.id.status).text.toString()
-                assertTrue(t, t.contains("https://www.youtube.com/watch?v=dQw4w9WgXcQ"))
+                val t = a.findViewById<TextView>(R.id.link).text.toString()
+                assertTrue(t, t == "https://www.youtube.com/watch?v=dQw4w9WgXcQ")
             }
         }
     }
@@ -36,8 +36,8 @@ class ShareIntentTest {
         }
         ActivityScenario.launch<MainActivity>(intent).use { sc ->
             sc.onActivity { a ->
-                val t = a.findViewById<TextView>(R.id.status).text.toString()
-                assertTrue(t, !t.contains("watch?v="))
+                val t = a.findViewById<TextView>(R.id.link).text.toString()
+                assertTrue(t, t.isEmpty())
             }
         }
     }

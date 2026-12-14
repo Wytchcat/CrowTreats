@@ -38,7 +38,7 @@ chaquopy {
     sourceSets {
         getByName("main") {
             srcDir("../..")                        // the clip engine is the PC tool's own, not a copy
-            include("clips_core.py", "clips_ffmpeg.py", "clips_android.py")
+            include("clips_core.py", "clips_ffmpeg.py", "clips_android.py", "clips_fetch.py")
         }
     }
 }
