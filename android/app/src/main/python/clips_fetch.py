@@ -1,5 +1,7 @@
 """Get a YouTube video with yt-dlp. The only module in the app that uses the network.
-No cookies, no logins, one video at a time, subtitles only if the creator uploaded them."""
+Not signed in unless the user signs in, in the app's own page, for that one fetch. Subtitles only if the creator
+uploaded them."""
+import contextlib
 import glob
 import hashlib
 import importlib
@@ -8,6 +10,7 @@ import os
 import re
 import shutil
 import sys
+import tempfile
 import threading
 import time
 import urllib.request
@@ -132,14 +135,31 @@ def _size(info):
     return int(total)
 
 
+@contextlib.contextmanager
+def _signed(opts, cookies):
+    """cookies is cookies.txt text from the app's own sign-in page, or "". It is a file only while this one run of
+    yt-dlp lasts."""
+    if not cookies:
+        yield opts
+        return
+    folder = tempfile.mkdtemp(prefix="signin-")
+    try:
+        path = os.path.join(folder, "cookies.txt")
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
+            f.write(cookies)
+        yield dict(opts, cookiefile=path, sleep_interval_requests=1)
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
 def _explain(e):
-    if "not a bot" in str(e):      # YouTube's robot check; this app never signs in or uses cookies
-        return core.ClipsError("YouTube is asking for a sign-in to check you are not a robot. This app never signs in. "
-                               "Try again later or on another network, or choose a video already on the phone.")
+    if "not a bot" in str(e) or "Sign in" in str(e) or "members" in str(e).lower() or "Private video" in str(e):
+        return core.ClipsError("YouTube wants a sign-in for this, or the account signed in may not watch it. Tick "
+                               "Sign in to YouTube and try again.")
     return core.ClipsError("YouTube did not give the video: %s" % str(e).replace("ERROR: ", "")[-300:])
 
 
-def listing(url):
+def listing(url, cookies=""):
     """The videos of a playlist or channel as JSON [{url, title, seconds}]; nothing is downloaded. url is the plain
     link SharedLink made. Each video's address is rebuilt from its id, never passed through."""
     if "/@" in url or "/channel/" in url or "/c/" in url or "/user/" in url:
@@ -147,7 +167,7 @@ def listing(url):
         url = "https://www.youtube.com/%s/videos" % "/".join(parts[:1] if parts[0].startswith("@") else parts[:2])
     opts = {"extract_flat": True, "quiet": True, "cachedir": False, "playlistend": 500}
     try:
-        with yt_dlp.YoutubeDL(opts) as ydl:
+        with _signed(opts, cookies) as signed, yt_dlp.YoutubeDL(signed) as ydl:
             info = ydl.extract_info(url, download=False)
     except yt_dlp.utils.DownloadError as e:
         raise _explain(e)
@@ -162,12 +182,12 @@ def listing(url):
     return json.dumps(found)
 
 
-def look(url, quality):
+def look(url, quality, cookies=""):
     """What fetching would get, without downloading: JSON {title, seconds, bytes, live}. A stream that has not
     started is refused; one that is live now is recorded, not fetched."""
     opts = {"format": FORMATS[quality], "noplaylist": True, "quiet": True, "cachedir": False}
     try:
-        with yt_dlp.YoutubeDL(opts) as ydl:
+        with _signed(opts, cookies) as signed, yt_dlp.YoutubeDL(signed) as ydl:
             info = ydl.extract_info(url, download=False)
     except yt_dlp.utils.DownloadError as e:
         raise _explain(e)
@@ -199,7 +219,7 @@ def so_far(work):
     return fx.join_parts(work, "so far")
 
 
-def record(url, work, listener):
+def record(url, work, listener, cookies=""):
     """Record a stream that is live now, from its start, until it ends or stop_recording is called.
     Returns JSON {video, problem}."""
     STOP.clear()
@@ -219,7 +239,7 @@ def record(url, work, listener):
     }
     problem = ""
     try:
-        with yt_dlp.YoutubeDL(opts) as ydl:
+        with _signed(opts, cookies) as signed, yt_dlp.YoutubeDL(signed) as ydl:
             ydl.download([url])
     except Exception as e:
         if not STOP.is_set():
@@ -229,7 +249,7 @@ def record(url, work, listener):
     return json.dumps({"video": fx.join_parts(work, "recorded"), "problem": problem})
 
 
-def fetch(url, folder, quality, listener):
+def fetch(url, folder, quality, listener, cookies=""):
     """url is the plain link of one video (SharedLink made it), already looked up. Returns JSON {video, subs, title}."""
     os.makedirs(folder, exist_ok=True)
 
@@ -250,9 +270,9 @@ def fetch(url, folder, quality, listener):
     }
     listener.progress(0.0, 0.0, "Fetching the video")
     if (url, quality) not in _looked:
-        look(url, quality)
+        look(url, quality, cookies)
     try:
-        with yt_dlp.YoutubeDL(opts) as ydl:
+        with _signed(opts, cookies) as signed, yt_dlp.YoutubeDL(signed) as ydl:
             info = ydl.process_ie_result(_looked.pop((url, quality)), download=True)
     except yt_dlp.utils.DownloadCancelled:
         raise core.ClipsError("Cancelled.")

@@ -54,6 +54,34 @@ def lists():
     return "%s %s" % (asked[0], ["%s %s %d" % (v["url"], v["title"], v["seconds"]) for v in got])
 
 
+def signed():
+    """The sign-in is given to yt-dlp as a file, and the file is gone afterwards."""
+    f = fetcher()
+    seen = []
+
+    class Fake:
+        def __init__(self, opts):
+            self.path = opts.get("cookiefile")
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def extract_info(self, url, download):
+            seen.append((self.path, self.path and open(self.path, encoding="utf-8").read()))
+            return {"entries": [{"id": "dQw4w9WgXcQ"}]}
+    real = f.yt_dlp.YoutubeDL
+    f.yt_dlp.YoutubeDL = Fake
+    try:
+        f.listing("https://www.youtube.com/playlist?list=x", "made up")
+        f.listing("https://www.youtube.com/playlist?list=x")
+    finally:
+        f.yt_dlp.YoutubeDL = real
+    return "%s %s %s" % (seen[0][1], os.path.exists(seen[0][0]), seen[1][0])
+
+
 def recording():
     """A made-up live stream that writes its picture and sound apart, as YouTube's does, until it is stopped."""
     import clips_ffmpeg as fx

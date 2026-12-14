@@ -31,6 +31,10 @@ class UpdateTest {
         assertEquals("T (recorded 1).mp4||3|True|True", check().callAttr("recording").toString())
     }
 
+    @Test fun theSignInFileLastsOneRun() {
+        assertEquals("made up False None", check().callAttr("signed").toString())
+    }
+
     @Test fun aPlaylistGivesOnlyRealVideos() {
         assertEquals("https://www.youtube.com/@someone/videos ['https://www.youtube.com/watch?v=dQw4w9WgXcQ One 61']",
             check().callAttr("lists").toString())

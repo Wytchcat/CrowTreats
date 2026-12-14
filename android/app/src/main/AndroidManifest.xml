@@ -39,6 +39,9 @@
         <activity android:name=".WatchActivity" android:exported="false"
             android:configChanges="orientation|screenSize|keyboardHidden" />
 
+        <activity android:name=".SignInActivity" android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|keyboard" />
+
         <service android:name=".JobService" android:exported="false"
             android:foregroundServiceType="dataSync|mediaProcessing" />
 

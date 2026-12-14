@@ -72,7 +72,8 @@ The `youtubedl-android` ffmpeg is no longer used. The five source archives go wi
 Tested on the virtual phone (x86_64 build): 6 of 6, captions drawn in all three shapes. The arm64 build compiled but has
 not run on a phone yet.
 
-## Later: sign-in and live streams on the phone
+## Sign-in and live streams on the phone (built Dec 14)
 
-The Windows tool can use the owner's own browser sign-in and record live streams (Dec 14). Android has neither yet: a
-phone app cannot read another browser's sign-in, so it needs its own design and its own session.
+A phone app cannot read another browser's sign-in, so the app shows YouTube's sign-in page itself (`SignInActivity`),
+takes the cookies for one fetch and wipes them. Live streams are recorded from their start (`Recorder`).
+Google may refuse to sign in inside an app; the app does not disguise itself to get round that.
