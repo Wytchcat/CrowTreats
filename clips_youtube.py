@@ -88,6 +88,21 @@ def _python():
     return console if exe.lower().endswith("pythonw.exe") and os.path.isfile(console) else exe
 
 
+def find_deno():
+    """Deno (CLIPS_DENO, else the one installed beside the app), or None: yt-dlp then looks on PATH itself."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    for p in (os.environ.get("CLIPS_DENO"), os.path.join(here, "..", "deno", "deno.exe")):
+        if p and os.path.isfile(p):
+            return os.path.abspath(p)
+    return None
+
+
+def _env():
+    """Deno keeps its cache beside itself, so removing the app removes it too."""
+    deno = find_deno()
+    return dict(os.environ, DENO_DIR=os.path.join(os.path.dirname(deno), "cache"), DENO_NO_UPDATE_CHECK="1") if deno else None
+
+
 def _base(browser=""):
     if browser and browser not in BROWSERS:
         raise core.ClipsError("Unknown browser: %s" % browser)
@@ -95,7 +110,9 @@ def _base(browser=""):
     who = ["--cookies-from-browser", browser, "--sleep-requests", "1", "--no-cache-dir"] if browser else ["--no-cookies-from-browser"]
     tool = find_ytdlp()
     run = [tool] if tool.lower().endswith(".exe") else [_python(), tool]       # the plain release and test stand-ins
-    return run + ["--ignore-config", "--no-cookies"] + who + ["--no-plugin-dirs", "--encoding", "utf-8"]
+    deno = find_deno()
+    js = ["--js-runtimes", "deno:" + deno] if deno else []
+    return run + ["--ignore-config", "--no-cookies"] + who + js + ["--no-plugin-dirs", "--encoding", "utf-8"]
 
 
 def _stop(p):
@@ -128,7 +145,7 @@ def explain(message, browser=""):
 def _run(args, cancel, on_line, browser=""):
     """Every output line goes to on_line; returns the error and warning lines. Cancel is noticed within half a second."""
     p = subprocess.Popen(_base(browser) + args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-                         encoding="utf-8", errors="replace", creationflags=fx.CREATE_NO_WINDOW)
+                         encoding="utf-8", errors="replace", creationflags=fx.CREATE_NO_WINDOW, env=_env())
     _running.add(p)
     lines = queue.Queue()
 

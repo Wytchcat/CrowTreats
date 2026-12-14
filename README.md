@@ -15,7 +15,7 @@ Cuts a long local video into short vertical (9:16) clips. No AI model. The clip 
    internet while installing.
 2. Double-click `ClipsSetup.exe`. If Windows shows "Windows protected your PC", click **More info**, then **Run anyway**
    (the file is not code-signed).
-3. Follow the setup window. It downloads ffmpeg, the free video program the tool needs (about 115 MB), then installs
+3. Follow the setup window. It downloads two free programs the tool needs, ffmpeg (video) and Deno (for some YouTube formats), about 160 MB, then installs
    for you only; no administrator is needed and nothing else on the PC changes. If the download fails, check the
    internet and press **Retry**.
 4. Open **Clips (no AI)** from the desktop icon or the Start menu.
@@ -83,6 +83,7 @@ Source of the plan: Smithy proposal 2026-12-02 (standalone, no AI), decisions in
 `packaging/build.py` makes `ClipsSetup.exe`: one Windows setup file with the tool, its own Python and yt-dlp inside,
 their licences and source links (`LICENSES\`), a Start menu entry, a desktop icon on the first install only, and an
 uninstall entry that removes it cleanly. It installs for the current user, changes no PATH and needs no administrator.
+Deno (2.9.9, MIT) is fetched the same way from its own release, with a pinned SHA-256, and yt-dlp is pointed at it.
 ffmpeg is not inside: **setup downloads it** (ffmpeg 9.0.2, GPL v3, about 115 MB) from its builder's release on GitHub,
 uses it only if its SHA-256 matches, and offers Retry if the download fails. So installing needs the internet once;
 cutting stays offline. Building downloads nothing and uses the C# compiler that ships with Windows. The file is not

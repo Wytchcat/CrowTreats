@@ -1,5 +1,5 @@
 """Builds ClipsSetup.exe: one Windows setup file with the clips tool, its own Python and yt-dlp inside.
-ffmpeg is not put in: setup.cs downloads one pinned build of it during install and checks its SHA-256.
+ffmpeg and Deno are not put in: setup.cs downloads one pinned build of each during install and checks its SHA-256.
 Needs only what Windows and this PC already have: Python 3.12 with tkinter, the C# compiler that ships with Windows,
 and yt-dlp's plain-Python release. Building downloads nothing.
 
@@ -39,6 +39,9 @@ ffmpeg 9.0.2    ffmpeg\\, a GPL v3 build (FFmpeg-GPL-3.0.txt, FFmpeg-build-readm
                 https://github.com/GyanD/codexffmpeg/releases/tag/9.0.2
                 ffmpeg source: https://github.com/FFmpeg/FFmpeg/commit/946fcce07b
                 build and its libraries: https://www.gyan.dev/ffmpeg/builds/
+Deno 2.9.9      deno\\, the MIT licence (Deno-MIT.txt). Not part of the setup file: setup downloaded it from
+                https://github.com/denoland/deno/releases/tag/v2.9.9, where its source and the licences of the
+                parts built into it are.
 yt-dlp          yt-dlp\\, yt-dlp's plain-Python release, the Unlicense (yt-dlp-Unlicense.txt), with two small
                 permissive parts inside (meriyah, ISC; astring, MIT: their notices are in its source).
                 No GPL code. Source: the release tarball yt-dlp.tar.gz, https://github.com/yt-dlp/yt-dlp
@@ -55,6 +58,9 @@ copy of the source named above on request, for no more than the cost of sending 
 ffmpeg (GPL v3) is not supplied with this program. Setup downloaded it on this computer from its builder,
 https://github.com/GyanD/codexffmpeg/releases/tag/9.0.2, who provides it and its source information:
 https://www.gyan.dev/ffmpeg/builds/
+
+Deno (MIT) is not supplied with this program either. Setup downloaded it from
+https://github.com/denoland/deno/releases/tag/v2.9.9, which also has its source.
 """
 ABOUT = """Clips (no AI)
 
@@ -62,14 +68,36 @@ Cuts a long video into short vertical clips. It finds the likely best stretches 
 and your own hints; no AI model is used, and your original videos are never changed.
 
 Parts inside this install, each under its own licence (see the LICENSES folder next to this program):
-  Python 3.12 (PSF licence), yt-dlp (Unlicense), and ffmpeg 9.0.2 (GPL v3), which setup downloads from its builder.
+  Python 3.12 (PSF licence), yt-dlp (Unlicense), and, downloaded by setup from their makers, ffmpeg 9.0.2 (GPL v3)
+  and Deno 2.9.9 (MIT).
   Where to get their source code, and our written offer of it: LICENSES\\SOURCES.txt and SOURCE-OFFER.txt
 
 Get from YouTube fetches only what you ask for, and only subtitles the creator uploaded. It is not signed in unless you
 choose a browser under Sign in; then your YouTube sign-in is read from that browser on this computer and sent only to
 YouTube. This program never asks for or stores a password.
 Only fetch videos you own or have permission to use; YouTube's terms restrict downloading otherwise.
-Apart from setup fetching ffmpeg once, it is the only part of this program that uses the internet.
+Apart from setup fetching ffmpeg and Deno once, it is the only part of this program that uses the internet.
+"""
+DENO_MIT = """MIT License
+
+Copyright 2018-2026 the Deno authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 """
 UNLICENSE = """This is free and unencumbered software released into the public domain.
 
@@ -116,6 +144,7 @@ def stage(root, ytdlp, ytdlp_source_sha):
     put(os.path.join(PY, "LICENSE.txt"), os.path.join(root, "LICENSES", "Python-LICENSE.txt"))
     put(ytdlp, os.path.join(root, "yt-dlp", "yt-dlp"))
     write(os.path.join(root, "LICENSES", "yt-dlp-Unlicense.txt"), UNLICENSE)
+    write(os.path.join(root, "LICENSES", "Deno-MIT.txt"), DENO_MIT)
     write(os.path.join(root, "LICENSES", "SOURCES.txt"), SOURCES)
     write(os.path.join(root, "LICENSES", "SOURCE-OFFER.txt"), OFFER.replace("%YTSHA%", ytdlp_source_sha))
     write(os.path.join(root, "ABOUT.txt"), ABOUT)
