@@ -246,11 +246,90 @@ class YouTube(unittest.TestCase):
         self.assertEqual(warnings, ["WARNING: something minor"])
         with open(os.path.join(self.d, "args.json"), encoding="utf-8") as f:
             args = json.load(f)
-        for must in ("--ignore-config", "--no-cookies", "--no-cookies-from-browser", "--no-playlist", "--no-write-auto-subs"):
+        for must in ("--ignore-config", "--no-cookies", "--no-cookies-from-browser", "--no-playlist", "--no-write-auto-subs", "!is_live"):
             self.assertIn(must, args)
-        for never in ("--write-auto-subs", "--cookies", "--username", "--netrc"):
+        for never in ("--write-auto-subs", "--cookies", "--cookies-from-browser", "--username", "--password", "--netrc"):
             self.assertNotIn(never, args)
         self.assertEqual(args[-2:], ["--", "https://www.youtube.com/watch?v=abcdefghijk"])
+
+    def args(self):
+        with open(os.path.join(self.d, "args.json"), encoding="utf-8") as f:
+            return json.load(f)
+
+    def test_signed_in_only_when_a_browser_is_chosen(self):
+        for name in ("firefox", "edge", "chrome"):
+            self.yt.fetch("https://youtu.be/abcdefghijk", self.d, browser=name)
+            a = self.args()
+            self.assertEqual(a[a.index("--cookies-from-browser") + 1], name)
+            self.assertNotIn("--no-cookies-from-browser", a)
+            for never in ("--cookies", "--username", "--password", "--netrc"):
+                self.assertNotIn(never, a)       # no password, and no cookie file is written
+        for bad in ("opera; calc", "Firefox", "--exec"):
+            with self.assertRaises(core.ClipsError, msg=bad):
+                self.yt.fetch("https://youtu.be/abcdefghijk", self.d, browser=bad)
+        self.assertEqual(self.yt.live_status("https://youtu.be/abcdefghijk"), "not_live")
+        with open(os.path.join(self.d, "live_args.json"), encoding="utf-8") as f:
+            self.assertIn("--no-cookies-from-browser", json.load(f))
+
+    def test_sign_in_problems_are_said_plainly(self):
+        for said, browser, want in (("Could not copy Chrome cookie database.", "chrome", "Close Google Chrome"),
+                                    ("Failed to decrypt with DPAPI.", "edge", "choose Firefox"),
+                                    ("could not find firefox cookies database", "firefox", "was not found"),
+                                    ("Join this channel to get access to members-only content", "", "Choose the browser"),
+                                    ("Sign in to confirm your age", "firefox", "may not watch"),
+                                    ("Sign in to confirm you are not a bot", "", "Choose the browser")):
+            os.environ["FAKE_MODE"] = "say:" + said
+            with self.assertRaisesRegex(core.ClipsError, want, msg=said):
+                self.yt.fetch("https://youtu.be/abcdefghijk", self.d, browser=browser)
+        # an ordinary error is passed on as it is, not turned into a sign-in one
+        os.environ["FAKE_MODE"] = "say:Video unavailable"
+        with self.assertRaises(core.ClipsError) as got:
+            self.yt.fetch("https://youtu.be/abcdefghijk", self.d, browser="chrome")
+        self.assertNotIn("sign", str(got.exception).lower())
+
+    def test_a_live_stream_is_recorded_until_stopped_and_usable_on_the_way(self):
+        try:
+            ff = self.real_ff("ffmpeg")
+        except core.ClipsError:
+            self.skipTest("ffmpeg not installed")
+        fx.find_ffmpeg = self.real_ff
+        for args in (["-f", "lavfi", "-i", "testsrc2=s=320x180:r=15:d=6", "-c:v", "libx264", "v.mp4"],
+                     ["-f", "lavfi", "-i", "sine=d=6", "-c:a", "aac", "a.m4a"]):
+            subprocess.run([ff, "-nostdin", "-v", "error", "-y"] + args[:-1] + ["-movflags", "frag_keyframe+empty_moov", os.path.join(self.d, args[-1])],
+                           check=True, creationflags=fx.CREATE_NO_WINDOW)
+        out = os.path.join(self.d, "downloads")
+        work = self.yt.live_folder(out, "https://youtu.be/abcdefghijk")
+        with self.assertRaisesRegex(core.ClipsError, "Nothing usable"):
+            self.yt.join_parts(work, "so far")
+        stop, got = threading.Event(), {}
+        t = threading.Thread(target=lambda: got.update(r=self.yt.record("https://youtu.be/abcdefghijk", work, stop)))
+        t.start()
+        end = time.time() + 20
+        while len(os.listdir(work)) < 2 and time.time() < end:
+            time.sleep(0.1)
+        time.sleep(0.3)
+        early = self.yt.join_parts(work, "so far")
+        self.assertTrue(t.is_alive())      # still recording
+        stop.set()
+        t.join(30)
+        video, warnings = got["r"]
+        self.assertTrue(early.endswith("a stream [abcdefghijk] (so far 1).mp4"), early)
+        self.assertTrue(video.endswith("a stream [abcdefghijk] (recorded 1).mp4"), video)
+        for f in (early, video):
+            info = fx.probe(f)
+            self.assertTrue(info["has_audio"] and 4 < info["duration"] < 8, info)
+        a = self.args()
+        self.assertIn("--live-from-start", a)
+        self.assertIn("--no-cookies-from-browser", a)
+        self.assertFalse(self.yt._running)      # nothing left running
+
+    def test_a_stream_that_ended_by_itself_is_moved_not_copied(self):
+        work = self.yt.live_folder(os.path.join(self.d, "downloads"), "https://youtu.be/abcdefghijk")
+        with open(os.path.join(work, "a stream [abcdefghijk].mp4"), "wb") as f:
+            f.write(b"whole")
+        out = self.yt.join_parts(work, "recorded")
+        self.assertTrue(out.endswith("a stream [abcdefghijk] (recorded 1).mp4"), out)
+        self.assertFalse(os.path.exists(work))
 
     def test_a_playlist_is_listed_not_downloaded(self):
         with self.assertRaises(core.ClipsError):
@@ -308,8 +387,24 @@ a = sys.argv[1:]
 if "-J" in a:
     print(json.dumps({"entries": [{"id": "abcdefghijk", "title": "first", "duration": 60}, {"id": "bbbbbbbbbbb", "title": "second"}]}))
     sys.exit(0)
+if "clips-live|%(live_status)s" in a:
+    json.dump(a, open(os.path.join(here, "live_args.json"), "w"))
+    print("clips-live|" + os.environ.get("FAKE_LIVE", "not_live"))
+    sys.exit(0)
 json.dump(a, open(os.path.join(here, "args.json"), "w"))
 mode = os.environ.get("FAKE_MODE")
+if mode and mode.startswith("say:"):
+    print("ERROR: " + mode[4:])
+    sys.exit(1)
+if "--live-from-start" in a:          # a stand-in recording: two growing parts, then it goes on until stopped
+    import shutil
+    work = a[a.index("-P") + 1]
+    for part, name in (("v.mp4", "a stream [abcdefghijk].f137.mp4.part"), ("a.m4a", "a stream [abcdefghijk].f140.m4a.part")):
+        if os.path.isfile(os.path.join(here, part)):
+            shutil.copyfile(os.path.join(here, part), os.path.join(work, name))
+    print("clips-progress| 1MiB", flush=True)
+    time.sleep(float(os.environ.get("FAKE_SECONDS", "60")))
+    sys.exit(0)
 if mode == "fail":
     print("ERROR: private video")
     sys.exit(1)

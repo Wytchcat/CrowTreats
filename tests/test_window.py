@@ -280,6 +280,47 @@ def child():
     yw.on_click(type("E", (), {"x": 20, "y": yw.tree.bbox("0", "#1")[1] + 5})())
     check("ticking a video counts it", yw.ticked == {0}, yw.ticked)
     yw.close()
+
+    # signing in is off until a browser is chosen; a live stream is recorded until Stop
+    for args, name in ((["-f", "lavfi", "-i", "testsrc2=s=320x180:r=15:d=6", "-c:v", "libx264"], "v.mp4"),
+                       (["-f", "lavfi", "-i", "sine=d=6", "-c:a", "aac"], "a.m4a")):
+        subprocess.run([fx_find("ffmpeg"), "-nostdin", "-v", "error", "-y"] + args + ["-movflags", "frag_keyframe+empty_moov", os.path.join(d, name)],
+                       check=True, creationflags=0x08000000)
+    fx.find_ffmpeg = fx_find
+    os.environ["FAKE_LIVE"], os.environ["FAKE_SECONDS"] = "is_live", "40"
+    before = set(root.winfo_children())
+    w.youtube()
+    yw = [x for x in root.winfo_children() if x not in before][0]
+    pump(seconds=0.3)
+    check("sign-in starts off, with no sign-in note", yw.sign.get() == "Not signed in" and not yw.browser() and not yw.sign_note.winfo_ismapped())
+    yw.sign.set("Firefox")
+    yw.signed()
+    pump(seconds=0.3)
+    check("choosing a browser shows what signed in means", yw.browser() == "firefox" and yw.sign_note.winfo_ismapped() and "password" in yw.sign_note.cget("text"))
+    yw.link.set("https://youtu.be/abcdefghijk")
+    yw.folder.set(os.path.join(d, "live"))
+    yw.go()
+    pump(lambda: yw.recording and "so far" in yw.status.get(), 15)
+    pump(seconds=1.0)
+    check("a live stream shows as recording, with Stop", yw.cancel_btn.cget("text") == "Stop recording" and "LIVE" in yw.status.get()
+          and yw.sofar_btn.winfo_ismapped(), (yw.cancel_btn.cget("text"), yw.status.get()))
+    if shots:
+        shot(yw, os.path.join(shots, "youtube-live.png"))
+    yw.so_far()
+    pump(lambda: "so far 1" in w.paths["video"].get(), 20)
+    check("what is recorded so far can be used while it records", w.paths["video"].get().endswith("(so far 1).mp4") and yw.busy, w.paths["video"].get())
+    yw.cancel.set()
+    pump(lambda: not yw.busy, 20)
+    pump(seconds=0.3)
+    check("Stop ends it and fills in the recording", w.paths["video"].get().endswith("(recorded 1).mp4") and yw.cancel_btn.cget("text") == "Cancel",
+          (w.paths["video"].get(), yw.status.get()))
+    with open(os.path.join(d, "args.json"), encoding="utf-8") as f:
+        import json
+        said = json.load(f)
+    check("signed in means that browser's session, and no password or cookie file",
+          said[said.index("--cookies-from-browser") + 1] == "firefox" and not {"--cookies", "--username", "--password"} & set(said))
+    yw.close()
+    del os.environ["FAKE_LIVE"], os.environ["FAKE_SECONDS"]
     fx.find_ffmpeg = fx_find
     del os.environ["CLIPS_YTDLP"]
 

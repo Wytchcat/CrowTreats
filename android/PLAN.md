@@ -70,3 +70,8 @@ for that build's inner libraries. The Android app is different: its ffmpeg comes
 the APK**, so whoever hands out the APK is distributing it and owes its source, including the libraries inside it.
 Before the client gets an APK: check that the source for the exact versions packed can be had complete; if it cannot,
 have the app download those parts itself on first run, or build ffmpeg ourselves. Not checked yet.
+
+## Later: sign-in and live streams on the phone
+
+The Windows tool can use the owner's own browser sign-in and record live streams (Dec 14). Android has neither yet: a
+phone app cannot read another browser's sign-in, so it needs its own design and its own session.
