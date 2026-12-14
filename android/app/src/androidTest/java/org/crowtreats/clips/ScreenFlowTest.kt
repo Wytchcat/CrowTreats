@@ -5,11 +5,14 @@ import android.net.Uri
 import android.view.View
 import android.widget.Button
 import android.widget.CheckBox
+import android.widget.EditText
+import android.widget.Spinner
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -45,10 +48,18 @@ class ScreenFlowTest {
         var saved: Uri? = null
         ActivityScenario.launch<MainActivity>(share).use { sc ->
             waitFor(sc, "the video is loaded", 60) { it.findViewById<View>(R.id.suggest).visibility == View.VISIBLE }
-            sc.onActivity { it.findViewById<Button>(R.id.suggest).performClick() }
+            waitFor(sc, "the options are filled in", 60) { it.findViewById<Spinner>(R.id.preset).selectedItem == "everything" }
+            sc.onActivity {
+                it.findViewById<EditText>(R.id.count).setText("3")
+                it.findViewById<Button>(R.id.suggest).performClick()
+            }
             waitFor(sc, "suggestions are listed", 120) { it.findViewById<LinearLayout>(R.id.list).childCount > 0 && !Jobs.state.running }
             sc.onActivity {
-                it.findViewById<LinearLayout>(R.id.list).getChildAt(0).findViewById<CheckBox>(R.id.tick).isChecked = true
+                val list = it.findViewById<LinearLayout>(R.id.list)
+                val boxes = (0 until list.childCount).map { i -> list.getChildAt(i).findViewById<CheckBox>(R.id.tick) }
+                assertEquals("three asked for", 3, boxes.size)
+                assertTrue("the best is ticked to start with", boxes[0].isChecked)
+                boxes.drop(1).forEach { b -> b.isChecked = false }
                 it.findViewById<Button>(R.id.cut).performClick()
             }
             waitFor(sc, "a clip is saved with a Share button", 300) { it.findViewById<LinearLayout>(R.id.saved).childCount == 1 && !Jobs.state.running }

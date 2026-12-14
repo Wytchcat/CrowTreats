@@ -45,4 +45,22 @@
     <string name="space_title">Not enough space</string>
     <string name="cut_no_room">Those clips need about %1$d MB and the phone has %2$d MB free. Free some space, or tick fewer.</string>
     <string name="open_no_room">That video is %1$d MB and the phone has %2$d MB free. Free some space first.</string>
+    <string name="options">Options</string>
+    <string name="preset">Kind of video</string>
+    <string name="min_len">Shortest (s)</string>
+    <string name="max_len">Longest (s)</string>
+    <string name="count">Suggestions</string>
+    <string name="spread">Spread over the video</string>
+    <string name="weights">Weights (0 = off)</string>
+    <string name="subs_file">Subtitles</string>
+    <string name="hints_file">Hint file</string>
+    <string name="chat_file">Chat log</string>
+    <string name="weights_file">Weights file</string>
+    <string name="file_read">Read %1$s.</string>
+    <string name="options_numbers">Lengths, the number of suggestions and the weights must be numbers.</string>
+    <string name="overlaps">Clip %1$d overlaps ticked clip %2$s. Untick that one first.</string>
+    <string name="flashing_title">Contains flashing</string>
+    <string name="flashing_text">This stretch has very fast scene changes. Play it anyway?</string>
+    <string name="play">Play</string>
+    <string name="dont_play">Don\'t play</string>
 </resources>

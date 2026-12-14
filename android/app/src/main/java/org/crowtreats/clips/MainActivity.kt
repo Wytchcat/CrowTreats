@@ -28,23 +28,29 @@ import java.io.File
 
 /** The one screen: get a video (shared link, pasted link or gallery), suggest, watch, tick, cut, share. */
 class MainActivity : AppCompatActivity() {
-    private class Suggestion(val start: Double, val end: Double, val why: String)
+    private class Suggestion(val start: Double, val end: Double, val why: String, val overlaps: List<Int>, val flashing: Boolean)
 
     /** What is loaded now. Kept outside the screen so turning the phone or leaving the app loses nothing. */
     private object Work {
         var video: File? = null
         var subs = ""
+        var hints = ""
+        var chat = ""
         var title = ""
         var suggestions = listOf<Suggestion>()
         val ticked = sortedSetOf<Int>()
         var saved = listOf<Pair<String, Uri>>()
         var message = ""
+        var optionsOpen = false
     }
 
+    private enum class FileKind { SUBS, HINTS, CHAT, WEIGHTS }
+    private var fileWanted = FileKind.SUBS
     private val shapes = listOf("blur", "crop", "stack")
     private val qualities = listOf("1080p", "720p", "best")
 
     private val pickVideo = registerForActivityResult(ActivityResultContracts.GetContent()) { if (it != null) useVideo(it) }
+    private val pickFile = registerForActivityResult(ActivityResultContracts.GetContent()) { if (it != null) useFile(it) }
     private val askNotify = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -59,12 +65,65 @@ class MainActivity : AppCompatActivity() {
         button(R.id.cancel) { Jobs.cancel(this) }
         button(R.id.licences) { Dialogs.licences(this) }
         button(R.id.update) { offerUpdate() }
+        button(R.id.optionsButton) { Work.optionsOpen = !Work.optionsOpen; draw() }
+        button(R.id.subsFile) { choose(FileKind.SUBS) }
+        button(R.id.hintsFile) { choose(FileKind.HINTS) }
+        button(R.id.chatFile) { choose(FileKind.CHAT) }
+        button(R.id.weightsFile) { choose(FileKind.WEIGHTS) }
+        options = Options(this)
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) askNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
         if (savedInstanceState == null) take(intent)
         draw()
     }
+
+    private lateinit var options: Options
+
+    private fun choose(kind: FileKind) {
+        fileWanted = kind
+        pickFile.launch("*/*")
+    }
+
+    /** A subtitle, hint, chat or weights file: copied into the app, as the engine reads real files. */
+    private fun useFile(uri: Uri) {
+        val kind = fileWanted
+        val app = applicationContext
+        var name = kind.name.lowercase()
+        runCatching {
+            app.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+                if (it.moveToFirst() && !it.isNull(0)) name = it.getString(0)
+            }
+        }
+        val to = File(File(app.filesDir, "inputs").apply { mkdirs() }, kind.name.lowercase() + "_" + safeName(name))
+        Jobs.run(app, getString(R.string.opening), { _ ->
+            app.contentResolver.openInputStream(uri)!!.use { from -> to.outputStream().use { out -> copyAtMost(from, out, 50_000_000) } }
+            if (kind == FileKind.WEIGHTS) Engine.get(app).callAttr("read_weights", to.absolutePath).toString() else to.absolutePath
+        }) { result ->
+            result.onSuccess {
+                when (kind) {
+                    FileKind.SUBS -> Work.subs = it
+                    FileKind.HINTS -> Work.hints = it
+                    FileKind.CHAT -> Work.chat = it
+                    FileKind.WEIGHTS -> options.setWeights(JSONObject(it))
+                }
+                Work.message = getString(R.string.file_read, name)
+            }.onFailure { Work.message = Jobs.why(it) }
+        }
+    }
+
+    private fun copyAtMost(from: java.io.InputStream, to: java.io.OutputStream, limit: Long) {
+        val buf = ByteArray(65536)
+        var done = 0L
+        while (done < limit) {
+            val n = from.read(buf)
+            if (n < 0) break
+            to.write(buf, 0, n)
+            done += n
+        }
+    }
+
+    private fun safeName(name: String) = name.replace(Regex("[^\\w .()\\[\\]-]"), "_").takeLast(80)
 
     override fun onStart() {
         super.onStart()
@@ -219,6 +278,8 @@ class MainActivity : AppCompatActivity() {
     private fun load(video: File, subs: String, title: String) {
         Work.video = video
         Work.subs = subs
+        Work.hints = ""
+        Work.chat = ""
         Work.title = title
         Work.suggestions = emptyList()
         Work.ticked.clear()
@@ -234,17 +295,28 @@ class MainActivity : AppCompatActivity() {
         val video = Work.video ?: return
         val app = applicationContext
         val subs = Work.subs
+        val hints = Work.hints
+        val chat = Work.chat
+        val chosen = options.read()
+        if (chosen == null) {
+            Dialogs.tell(this, getString(R.string.options), getString(R.string.options_numbers))
+            return
+        }
         Jobs.run(app, getString(R.string.measuring), { listener ->
-            Engine.get(app).callAttr("suggest", video.absolutePath, subs, listener).toString()
+            Engine.get(app).callAttr("suggest", video.absolutePath, subs, hints, chat, chosen.toString(), listener).toString()
         }) { result ->
             result.onSuccess {
                 val got = JSONObject(it)
                 val clips = got.getJSONArray("clips")
                 Work.suggestions = (0 until clips.length()).map { i ->
                     val c = clips.getJSONObject(i)
-                    Suggestion(c.getDouble("start"), c.getDouble("end"), c.getString("why"))
+                    val o = c.getJSONArray("overlaps")
+                    Suggestion(c.getDouble("start"), c.getDouble("end"), c.getString("why"),
+                        (0 until o.length()).map { n -> o.getInt(n) - 1 }, c.getBoolean("flashing"))
                 }
                 Work.ticked.clear()
+                val start = got.getJSONArray("ticked")     // the best five that don't overlap; flashing ones are left for the user
+                for (n in 0 until start.length()) Work.ticked.add(start.getInt(n) - 1)
                 val notes = got.getJSONArray("notes")
                 Work.message = (0 until notes.length()).joinToString("\n") { n -> notes.getString(n) }
             }.onFailure { Work.message = Jobs.why(it) }
@@ -320,6 +392,10 @@ class MainActivity : AppCompatActivity() {
         text(R.id.videoName, Work.title)
         show(R.id.videoName, Work.title.isNotEmpty())
         show(R.id.suggest, Work.video != null && !busy)
+        show(R.id.optionsButton, Work.video != null && !busy)
+        show(R.id.options, Work.video != null && !busy && Work.optionsOpen)
+        text(R.id.inputs, listOf(R.string.subs_file to Work.subs, R.string.hints_file to Work.hints, R.string.chat_file to Work.chat)
+            .filter { it.second.isNotEmpty() }.joinToString("\n") { "${getString(it.first)}: ${File(it.second).name.substringAfter('_')}" })
         show(R.id.cutRow, Work.suggestions.isNotEmpty() && !busy)
         drawSuggestions(busy)
         drawSaved()
@@ -334,13 +410,34 @@ class MainActivity : AppCompatActivity() {
             box.text = getString(R.string.clip_line, i + 1, clock(s.start), clock(s.end), (s.end - s.start).toInt())
             box.isChecked = i in Work.ticked
             box.isEnabled = !busy
-            box.setOnCheckedChangeListener { _, on -> if (on) Work.ticked.add(i) else Work.ticked.remove(i) }
+            box.setOnCheckedChangeListener { _, on -> tick(box, i, on) }
             row.findViewById<TextView>(R.id.why).text = s.why
             row.findViewById<Button>(R.id.watch).setOnClickListener {
-                startActivity(Intent(this, WatchActivity::class.java).putExtra("path", Work.video?.absolutePath)
-                    .putExtra("start", s.start).putExtra("end", s.end))
+                if (!s.flashing) watch(s)
+                else Dialogs.ask(this, getString(R.string.flashing_title), getString(R.string.flashing_text),
+                    getString(R.string.play), getString(R.string.dont_play)) { watch(s) }
             }
             list.addView(row)
+        }
+    }
+
+    private fun watch(s: Suggestion) {
+        startActivity(Intent(this, WatchActivity::class.java).putExtra("path", Work.video?.absolutePath)
+            .putExtra("start", s.start).putExtra("end", s.end))
+    }
+
+    /** As on the PC, two ticked clips never overlap. */
+    private fun tick(box: CheckBox, i: Int, on: Boolean) {
+        if (!on) {
+            Work.ticked.remove(i)
+            return
+        }
+        val clash = Work.suggestions[i].overlaps.filter { it in Work.ticked }
+        if (clash.isEmpty()) Work.ticked.add(i)
+        else {
+            box.isChecked = false
+            Work.message = getString(R.string.overlaps, i + 1, clash.joinToString(", ") { "${it + 1}" })
+            text(R.id.status, Work.message)
         }
     }
 

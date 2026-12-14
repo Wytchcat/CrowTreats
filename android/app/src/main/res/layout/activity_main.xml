@@ -90,6 +90,15 @@
             android:text="@string/cancel" />
 
         <Button
+            android:id="@+id/optionsButton"
+            style="?android:attr/borderlessButtonStyle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/options" />
+
+        <include layout="@layout/options" />
+
+        <Button
             android:id="@+id/suggest"
             style="@style/Accent"
             android:layout_width="match_parent"
