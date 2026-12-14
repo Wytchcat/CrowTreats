@@ -58,17 +58,19 @@ Paste the stream's link and press **Get**.
 ### Signing in (members-only, private or age-restricted videos)
 
 Public and unlisted videos need no sign-in, so leave it at **Not signed in**. Otherwise:
-1. Sign in to YouTube in a web browser on the same PC, the way you always do. Firefox works best.
-2. In the Get from YouTube window, choose that browser under **Sign in to YouTube**.
+1. In the Get from YouTube window, choose **Google Chrome** or **Opera** under **Sign in to YouTube**.
+2. Paste the link and press **Get**. A separate, empty browser window opens: sign in to YouTube there. It closes by
+   itself once you are signed in.
 3. Fetch one video at a time.
 
-What this does: when you press Get, yt-dlp reads your YouTube sign-in (the browser's *cookies*, the small record that
-keeps you signed in) from that browser and sends it only to YouTube. The app never asks for or sees your password and
-saves no copy. The choice goes back to **Not signed in** each time the window is opened.
+What this does: the window that opens has its own empty profile, so your everyday browser and its sign-ins are never
+opened or read. The app never sees your password. It takes the sign-in (*cookies*, the small record that keeps you
+signed in) from that window, sends it only to YouTube, and deletes it and the profile when the fetch ends. So you sign
+in again for each fetch; a playlist's one sign-in covers reading the list and getting the videos you tick.
 
 Know the risk: YouTube can restrict or ban an account that downloads with other programs. Use it for your own videos,
-gently. Chrome and Edge usually lock and encrypt their sign-in so that other programs cannot read it; if the app says
-so, sign in with Firefox instead. If you are the video's owner, YouTube Studio's own Download avoids all of this.
+gently. Google may refuse to sign you in inside this window. If you are the video's owner, YouTube Studio's own
+Download avoids all of this.
 
 ffmpeg (with ffprobe) must be on the PATH, or set the environment variable `CLIPS_FFMPEG_DIR` to the folder holding both.
 

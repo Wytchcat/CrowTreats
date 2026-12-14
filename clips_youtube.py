@@ -1,6 +1,6 @@
 """The only file in the clips tool that uses the network: get a video from YouTube with yt-dlp, and update yt-dlp.
-Imported only when asked for. Not signed in unless the user picks a browser; then yt-dlp reads that browser's YouTube
-session while it runs. No password is asked for or stored, and no cookie is written to a file by this tool.
+Imported only when asked for. Not signed in unless the user picks a browser; then they sign in inside a separate,
+empty window (clips_signin) and yt-dlp is given that sign-in only, in a file deleted when it is done.
 No automatic subtitles, no user yt-dlp config."""
 import atexit
 import hashlib
@@ -17,15 +17,17 @@ import urllib.request
 
 import clips_core as core
 import clips_ffmpeg as fx
+import clips_signin as signin
 
 NOTE = "Only fetch videos you own or have permission to use; YouTube's terms restrict downloading otherwise."
 RELEASE = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/"
 QUALITY = {"1080p": "bv*[height<=1080]+ba/b[height<=1080]", "best": "bv*+ba/b"}
 _ID = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")
-BROWSERS = {"firefox": "Firefox", "edge": "Microsoft Edge", "chrome": "Google Chrome"}
-SIGNIN_NOTE = ("Signed in: when you press Get, yt-dlp reads your YouTube sign-in from that browser on this computer and sends it "
-               "only to YouTube. This app never sees your password and saves no copy. YouTube may restrict an account that "
-               "downloads with other programs, so fetch only your own videos, one at a time. Choose Not signed in to stop.")
+BROWSERS = signin.BROWSERS
+SIGNIN_NOTE = ("Signed in: when you press Get, a separate, empty Chrome or Opera window opens for you to sign in to YouTube. "
+               "Your everyday browser is never opened or read. The sign-in is used for that fetch only and then deleted; "
+               "this app never sees your password. YouTube may restrict an account that downloads with other programs, so "
+               "fetch only your own videos, one at a time. Choose Not signed in to stop.")
 _running = set()
 
 
@@ -103,16 +105,17 @@ def _env():
     return dict(os.environ, DENO_DIR=os.path.join(os.path.dirname(deno), "cache"), DENO_NO_UPDATE_CHECK="1") if deno else None
 
 
-def _base(browser=""):
-    if browser and browser not in BROWSERS:
-        raise core.ClipsError("Unknown browser: %s" % browser)
-    # signed in: read that browser's session, go gently, keep no cache
-    who = ["--cookies-from-browser", browser, "--sleep-requests", "1", "--no-cache-dir"] if browser else ["--no-cookies-from-browser"]
+def _base(cookies=""):
+    """cookies is the file of the sign-in made in this app's own window (clips_signin); "" is not signed in."""
+    if cookies and not os.path.isfile(cookies):
+        raise core.ClipsError("The sign-in is gone. Sign in again.")
+    # signed in: that sign-in only, go gently, keep no cache
+    who = ["--cookies", cookies, "--sleep-requests", "1", "--no-cache-dir"] if cookies else ["--no-cookies"]
     tool = find_ytdlp()
     run = [tool] if tool.lower().endswith(".exe") else [_python(), tool]       # the plain release and test stand-ins
     deno = find_deno()
     js = ["--js-runtimes", "deno:" + deno] if deno else []
-    return run + ["--ignore-config", "--no-cookies"] + who + js + ["--no-plugin-dirs", "--encoding", "utf-8"]
+    return run + ["--ignore-config", "--no-cookies-from-browser"] + who + js + ["--no-plugin-dirs", "--encoding", "utf-8"]
 
 
 def _stop(p):
@@ -122,29 +125,21 @@ def _stop(p):
     p.kill()
 
 
-def explain(message, browser=""):
-    """yt-dlp's sign-in and browser errors in plain words, with its own line kept after them."""
-    low, name = message.lower(), BROWSERS.get(browser, "")
+def explain(message, signed=False):
+    """yt-dlp's sign-in errors in plain words, with its own line kept after them."""
+    low = message.lower()
     why = None
-    if browser and "could not copy" in low and "cookie" in low:
-        why = "Close %s completely (also in the tray) and try again: it keeps its sign-in file locked while open." % name
-    elif browser and ("dpapi" in low or "decrypt" in low):
-        why = ("%s keeps its sign-in encrypted so that other programs cannot read it. Sign in to YouTube in Firefox "
-               "and choose Firefox instead." % name)
-    elif browser and "could not find" in low and "cookie" in low:
-        why = "%s's sign-in was not found on this computer. Open %s, sign in to YouTube there, then try again." % (name, name)
-    elif any(x in low for x in ("private video", "members-only", "members only", "confirm your age", "age-restricted", "not a bot",
-                                "join this channel")):
-        why = ("YouTube refused, even signed in: the account in %s may not watch this video, or the sign-in there has "
-               "run out." % name if browser else
+    if any(x in low for x in ("private video", "members-only", "members only", "confirm your age", "age-restricted",
+                              "not a bot", "join this channel")):
+        why = ("YouTube refused, even signed in: the account you signed in with may not watch this video." if signed else
                "YouTube wants a sign-in for this (private, members-only, age-restricted or a robot check). "
-               "Choose the browser you are signed in to under Sign in.")
+               "Choose Chrome or Opera under Sign in.")
     return "%s (yt-dlp: %s)" % (why, message) if why else message
 
 
-def _run(args, cancel, on_line, browser=""):
+def _run(args, cancel, on_line, cookies=""):
     """Every output line goes to on_line; returns the error and warning lines. Cancel is noticed within half a second."""
-    p = subprocess.Popen(_base(browser) + args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+    p = subprocess.Popen(_base(cookies) + args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                          encoding="utf-8", errors="replace", creationflags=fx.CREATE_NO_WINDOW, env=_env())
     _running.add(p)
     lines = queue.Queue()
@@ -171,7 +166,7 @@ def _run(args, cancel, on_line, browser=""):
                 on_line(line)
         if p.wait() != 0:
             errors = [x for x in problems if x.startswith("ERROR:")] or problems
-            raise core.ClipsError("YouTube fetch failed. " + (explain(errors[-1], browser) if errors else "yt-dlp gave no reason."))
+            raise core.ClipsError("YouTube fetch failed. " + (explain(errors[-1], bool(cookies)) if errors else "yt-dlp gave no reason."))
     finally:
         if p.poll() is None:
             _stop(p)
@@ -180,13 +175,13 @@ def _run(args, cancel, on_line, browser=""):
     return problems
 
 
-def listing(url, cancel=None, browser=""):
+def listing(url, cancel=None, cookies=""):
     """[{'url', 'title', 'seconds'}] for a playlist or channel. Nothing is downloaded."""
     kind, address = parse(url)
     if kind != "list":
         raise core.ClipsError("That link is a single video.")
     out = []
-    _run(["--flat-playlist", "-J", "--", address], cancel, out.append, browser)
+    _run(["--flat-playlist", "-J", "--", address], cancel, out.append, cookies)
     try:
         entries = json.loads("\n".join(out))["entries"]
         found = [{"url": parse("https://www.youtube.com/watch?v=" + e["id"])[1], "title": e.get("title") or e["id"],
@@ -198,15 +193,15 @@ def listing(url, cancel=None, browser=""):
     return found
 
 
-def live_status(url, cancel=None, browser=""):
+def live_status(url, cancel=None, cookies=""):
     """'is_live', 'is_upcoming', 'was_live', 'not_live'... Nothing is downloaded."""
     kind, address = parse(url)
     out = []
-    _run(["--no-playlist", "--simulate", "--print", "clips-live|%(live_status)s", "--", address], cancel, out.append, browser)
+    _run(["--no-playlist", "--simulate", "--print", "clips-live|%(live_status)s", "--", address], cancel, out.append, cookies)
     return next((x.split("|", 1)[1] for x in out if x.startswith("clips-live|")), "")
 
 
-def fetch(url, folder, quality="1080p", cancel=None, progress=None, browser=""):
+def fetch(url, folder, quality="1080p", cancel=None, progress=None, cookies=""):
     """Download one video. Returns (video file, subtitle file or None, warnings). Only subtitles the creator uploaded."""
     kind, address = parse(url)
     if kind != "video":
@@ -226,7 +221,7 @@ def fetch(url, folder, quality="1080p", cancel=None, progress=None, browser=""):
                      "--ffmpeg-location", ffmpeg_dir, "-P", folder, "-o", "%(title).80s [%(id)s].%(ext)s",
                      "--write-subs", "--no-write-auto-subs", "--sub-langs", "en.*,-live_chat", "--convert-subs", "srt",
                      "--progress-template", "download:clips-progress|%(progress._default_template)s",
-                     "--print", "after_move:clips-file|%(filepath)s", "--", address], cancel, line, browser)
+                     "--print", "after_move:clips-file|%(filepath)s", "--", address], cancel, line, cookies)
     if live:
         raise core.ClipsError("That stream is still live. Record it from the window, or fetch it after it ends.")
     if not done or not os.path.isfile(done[-1]):
@@ -248,7 +243,7 @@ def live_folder(folder, url):
 size_of, join_parts = fx.size_of, fx.join_parts      # shared with the Android app
 
 
-def record(url, work, stop, progress=None, browser=""):
+def record(url, work, stop, progress=None, cookies=""):
     """Record a stream that is live now, from its start, until it ends or stop is set. Returns (video file, warnings)."""
     kind, address = parse(url)
     if kind != "video":
@@ -264,7 +259,7 @@ def record(url, work, stop, progress=None, browser=""):
                          "--ffmpeg-location", os.path.dirname(fx.find_ffmpeg("ffmpeg")), "-P", work,
                          "-o", "%(title).80s [%(id)s].%(ext)s",
                          "--progress-template", "download:clips-progress|%(progress._default_template)s",
-                         "--", address], stop, line, browser)
+                         "--", address], stop, line, cookies)
     except core.ClipsError as e:
         if not (stop is not None and stop.is_set()):
             if not size_of(work):

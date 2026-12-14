@@ -20,7 +20,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 TOOL = os.path.dirname(HERE)
 PY = sys.base_prefix
 
-APP = ["clips_core.py", "clips_ffmpeg.py", "clips_cli.py", "clips_window.py", "clips_youtube.py",
+APP = ["clips_core.py", "clips_ffmpeg.py", "clips_cli.py", "clips_window.py", "clips_youtube.py", "clips_signin.py",
        "clips_youtube_window.py", "Clips.pyw", "clips.ico"]
 RUNTIME = ["python.exe", "pythonw.exe", "python3.dll", "python312.dll", "vcruntime140.dll", "vcruntime140_1.dll"]
 DLLS = ["_ctypes.pyd", "_tkinter.pyd", "tcl86t.dll", "tk86t.dll", "libffi-8.dll", "zlib1.dll", "_bz2.pyd", "_lzma.pyd",

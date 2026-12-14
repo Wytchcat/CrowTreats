@@ -12,8 +12,8 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description="Cut a long video into short vertical clips. No AI.")
     ap.add_argument("video", help="a video file, or a YouTube link to one video")
     ap.add_argument("--download-dir", default=os.path.expanduser(os.path.join("~", "Documents", "Clips", "downloads")))
-    ap.add_argument("--sign-in", choices=["firefox", "edge", "chrome"], default="",
-                    help="use your own YouTube sign-in from that browser (off unless given)")
+    ap.add_argument("--sign-in", choices=["chrome", "opera"], default="",
+                    help="sign in to YouTube in a separate, empty window of that browser (off unless given)")
     ap.add_argument("--out", help="output folder (default: clips/<video name> beside the video)")
     ap.add_argument("--count", type=int, default=5, help="clips to cut (quick mode)")
     ap.add_argument("--suggest", type=int, metavar="N", help="only list N suggestions, cut nothing")
@@ -33,7 +33,11 @@ def main(argv=None):
         if a.video.lower().startswith(("http://", "https://")):
             import clips_youtube        # only now is any network code loaded
             print(clips_youtube.NOTE)
-            a.video, subs, warnings = clips_youtube.fetch(a.video, a.download_dir, progress=print, browser=a.sign_in)
+            import clips_signin
+            if a.sign_in:
+                print("Sign in to YouTube in the window that opens. It closes by itself.")
+            with clips_signin.cookie_file(clips_signin.sign_in(a.sign_in) if a.sign_in else "") as cookies:
+                a.video, subs, warnings = clips_youtube.fetch(a.video, a.download_dir, progress=print, cookies=cookies)
             a.subs = a.subs or subs
             for w in warnings:
                 print(w, file=sys.stderr)

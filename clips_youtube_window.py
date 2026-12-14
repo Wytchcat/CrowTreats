@@ -7,6 +7,7 @@ import tkinter as tk
 from tkinter import filedialog, ttk
 
 import clips_core as core
+import clips_signin as signin
 import clips_youtube as yt
 from clips_window import BG, TICK, UNTICK, ask, clock, dark_title, log, tell
 
@@ -44,6 +45,7 @@ class YouTubeWindow(tk.Toplevel):
         who = ttk.Frame(main)
         who.grid(row=3, column=0, columnspan=3, sticky="ew", pady=(0, 6))
         ttk.Label(who, text="Sign in to YouTube").pack(side="left", padx=(0, 8))
+        self.cookies, self.cookies_for = None, ""      # the sign-in made in this app's window, in memory only
         self.sign = tk.StringVar(self, NOT_SIGNED_IN)
         self.sign_box = ttk.Combobox(who, textvariable=self.sign, values=[NOT_SIGNED_IN] + list(yt.BROWSERS.values()), state="readonly", width=18)
         self.sign_box.pack(side="left")
@@ -75,10 +77,32 @@ class YouTubeWindow(tk.Toplevel):
         entry.focus_set()
         self.after(150, self.poll)
 
+    def signed_job(self, browser, keep, work, *args):
+        """Run work(cookie file, *args). Signed in: open the sign-in window first; keep the sign-in only when keep
+        is set (a list was read and its videos are fetched next), otherwise forget it."""
+        if not browser:
+            return work("", *args)
+        try:
+            if not self.cookies or self.cookies_for != browser:
+                self.cookies = None
+                self.q.put(("step", "Sign in to YouTube in the %s window that just opened. It closes by itself."
+                            % yt.BROWSERS[browser]))
+                self.cookies, self.cookies_for = signin.sign_in(browser, self.cancel), browser
+                self.q.put(("step", "Signed in. Working..."))
+            with signin.cookie_file(self.cookies) as path:
+                return work(path, *args)
+        except BaseException:
+            keep = False
+            raise
+        finally:
+            if not keep:
+                self.cookies = None
+
     def browser(self):
         return next((k for k, v in yt.BROWSERS.items() if v == self.sign.get()), "")
 
     def signed(self):
+        self.cookies = None
         if self.browser():
             self.sign_note.configure(text=yt.SIGNIN_NOTE)
             self.sign_note.grid(row=7, column=0, columnspan=3, sticky="w", pady=(6, 0))
@@ -92,6 +116,7 @@ class YouTubeWindow(tk.Toplevel):
 
     def clear_list(self):
         if self.videos and not self.busy:
+            self.cookies = None
             self.videos, self.ticked = [], set()
             self.tree.delete(*self.tree.get_children())
 
@@ -148,28 +173,34 @@ class YouTubeWindow(tk.Toplevel):
         threading.Thread(target=run, daemon=True).start()
 
     def list_job(self, address, browser):
-        return yt.listing(address, self.cancel, browser)
+        return self.signed_job(browser, True, lambda cookies: yt.listing(address, self.cancel, cookies))
 
     def single_job(self, address, folder, quality, browser):
+        return self.signed_job(browser, False, self.one_video, address, folder, quality)
+
+    def one_video(self, cookies, address, folder, quality):
         """A finished video is fetched; a stream that is live now is recorded until Stop."""
-        status = yt.live_status(address, self.cancel, browser)
+        status = yt.live_status(address, self.cancel, cookies)
         if status == "is_upcoming":
             raise core.ClipsError("That stream has not started yet.")
         if status != "is_live":
-            return self.fetch_job([address], folder, quality, browser)
+            return self.fetch_all(cookies, [address], folder, quality)
         work = yt.live_folder(folder, address)
         self.q.put(("recording", work))
-        video, warnings = yt.record(address, work, self.cancel, browser=browser)
+        video, warnings = yt.record(address, work, self.cancel, cookies=cookies)
         log("recorded: " + video)
         self.q.put(("one", (video, None)))
         return 1, folder, warnings
 
     def fetch_job(self, addresses, folder, quality, browser=""):
+        return self.signed_job(browser, False, self.fetch_all, addresses, folder, quality)
+
+    def fetch_all(self, cookies, addresses, folder, quality):
         warnings = []
         for n, address in enumerate(addresses, 1):
             head = "Video %d of %d: " % (n, len(addresses)) if len(addresses) > 1 else ""
             video, subs, problems = yt.fetch(address, folder, quality, self.cancel,
-                                             lambda text: self.q.put(("step", head + text)), browser)
+                                             lambda text: self.q.put(("step", head + text)), cookies)
             warnings += problems
             log("fetched: " + video)
             self.q.put(("one", (video, subs)))
