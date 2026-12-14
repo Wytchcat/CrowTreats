@@ -290,6 +290,16 @@ class YouTube(unittest.TestCase):
         self.assertTrue(self.yt.update(server(b"new", b"new")))
         self.assertEqual(now(), b"new")
         self.assertFalse(self.yt.update(server(b"new", b"new")))
+        # the plain-Python release is updated under its own name
+        plain = os.path.join(self.d, "yt-dlp")
+        with open(plain, "wb") as f:
+            f.write(b"old")
+        os.environ["CLIPS_YTDLP"] = plain
+        wants = []
+        names = lambda url, timeout: (wants.append(url.rsplit("/", 1)[1]), io.BytesIO(
+            ("%s  yt-dlp\n" % hashlib.sha256(b"new").hexdigest()).encode() if url.endswith("SUMS") else b"new"))[1]
+        self.assertTrue(self.yt.update(names))
+        self.assertEqual(wants, ["SHA2-256SUMS", "yt-dlp"])
 
 
 FAKE = r'''import json, os, sys, time
