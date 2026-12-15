@@ -535,6 +535,51 @@ class RealFfmpeg(unittest.TestCase):
 
 
 
+class BatchTest(unittest.TestCase):
+    """Choosing videos of a list by number or date."""
+    def setUp(self):
+        import datetime
+        self.d = datetime.date
+        # newest first, one a week; the top one is live now
+        self.videos = [{"live": True, "day": None}] + [{"day": self.d(2026, 12, 1) - datetime.timedelta(7 * i)} for i in range(40)]
+        self.asked = []
+
+    def pick(self, *asked, **kw):
+        def day_of(v):
+            self.asked.append(v)
+            return v["day"]
+        return core.choose_videos(self.videos, *asked, day_of=day_of, **kw)
+
+    def test_numbers_skip_the_live_one(self):
+        self.assertEqual(self.pick("1", "10", "", ""), list(range(1, 11)))
+        self.assertEqual(self.pick("39", "", "", ""), [39, 40])
+        self.assertEqual(self.asked, [])
+
+    def test_dates_look_up_only_some(self):
+        got = self.pick("", "", "2026-10-27", "2026-11-17")
+        self.assertEqual([str(self.videos[i]["day"]) for i in got], ["2026-11-17", "2026-11-10", "2026-11-03", "2026-10-27"])
+        self.assertLess(len(self.asked), 20)
+
+    def test_playlist_in_any_order_looks_at_all(self):
+        self.videos.reverse()
+        got = self.pick("", "", "2026-11-24", "", newest_first=False)
+        self.assertEqual(sorted(str(self.videos[i]["day"]) for i in got), ["2026-11-24", "2026-12-01"])
+
+    def test_bad_requests_are_refused(self):
+        for asked in (("", "", "", ""), ("1", "2", "2026-01-01", ""), ("0", "2", "", ""), ("5", "2", "", ""),
+                      ("x", "", "", ""), ("", "", "30/11/2026", ""), ("", "", "2030-01-01", ""), ("41", "", "", "")):
+            with self.assertRaises(core.ClipsError, msg=asked):
+                self.pick(*asked)
+
+    def test_a_channel_link_keeps_its_part(self):
+        import clips_youtube as yt
+        base = "https://www.youtube.com/@who/"
+        self.assertEqual(yt.parse("youtube.com/@who/streams")[1], base + "streams")
+        self.assertEqual(yt.parse("youtube.com/@who", "streams")[1], base + "streams")
+        self.assertEqual(yt.parse("youtube.com/@who")[1], base + "videos")
+        self.assertEqual(yt.parse("youtube.com/@who/about")[1], base + "videos")
+
+
 class SignInTest(unittest.TestCase):
     """The app's own sign-in window. The browser part runs a real headless Chrome with an empty profile and made-up
     cookies, so no window shows and no account is touched."""

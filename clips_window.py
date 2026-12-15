@@ -275,7 +275,13 @@ class ClipsWindow:
 
     def youtube(self):
         import clips_youtube_window        # only now is any network code loaded
-        clips_youtube_window.YouTubeWindow(self.root, self.fetched)
+        clips_youtube_window.YouTubeWindow(self.root, self.fetched, self.batch_settings)
+
+    def batch_settings(self):
+        """The cutting choices on this window, for cutting a batch. ValueError when a box is not a number."""
+        return {"preset": self.preset.get(), "weights": {k: float(v.get()) for k, v in self.weights.items()},
+                "min_len": float(self.min_len.get()), "max_len": float(self.max_len.get()),
+                "spread": self.spread.get(), "reframe": self.reframe.get()}
 
     def fetched(self, video, subs):
         self.paths["video"].set(os.path.normpath(video))

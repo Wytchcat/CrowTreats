@@ -296,3 +296,24 @@ def cut_clips(src, outdir, picks, *, cues=(), reframe="blur", overwrite=False, c
         finally:
             shutil.rmtree(tmpd, ignore_errors=True)
     return made, skipped
+
+
+def auto_clips(video, subs, outdir, n=5, *, preset=core.DEFAULT_PRESET, weights=None, min_len=20.0, max_len=60.0,
+               spread=False, reframe="blur", cancel=None, progress=None):
+    """For a batch: measure one video and cut its best n clips that don't overlap. Flashing stretches are never
+    picked on their own. Returns (files made, files already there and left alone). progress(done, of, what)."""
+    m = measure(video, cancel=cancel, progress=progress)
+    cues, hint_times, hint_words, chat, notes = load_inputs(video, m, subs or None, None, None, cancel=cancel)
+    count = max(20, n * 4)
+    found = core.distinct(core.suggest(m, preset=preset, weights=weights, min_len=min_len, max_len=max_len, spread=spread,
+                                       hint_times=hint_times, hint_words=hint_words, chat=chat, cues=cues,
+                                       count=count if spread else 100000), count)
+    picks = core.pick_best([c for c in found if not c["sig"]["flashing"]], n)
+    if not picks:
+        raise core.ClipsError("Nothing to clip: no stretch fits the length range.")
+    made, skipped = cut_clips(video, outdir, picks, cues=cues, reframe=reframe, cancel=cancel,
+                              progress=(lambda i, of: progress(i, of, "Cut %d of %d" % (i, of))) if progress else None)
+    name = os.path.splitext(os.path.basename(video))[0]
+    with open(os.path.join(outdir, "report.md"), "w", encoding="utf-8") as f:
+        f.write(core.report_md(name, m, picks, notes))
+    return made, skipped

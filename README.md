@@ -31,7 +31,9 @@ Use any one of these:
 - **A video already on the phone:** tap **Choose a video on this phone**.
 - **A YouTube link:** in the YouTube app tap **Share** and pick **Clips (no AI)**, or paste the link into the box.
   Choose the quality, then tap **Fetch**. The app says how long and how big it is before downloading.
-- **A playlist or channel link:** tap **Fetch**, tick the videos you want, and confirm.
+- **Many at once:** paste your channel link (like `youtube.com/@yourname`) or a playlist link and tap **Fetch**. For a
+  channel, choose **Videos**, **Live streams** or **Shorts**. Then give numbers (1 is the newest) or dates, or choose
+  by hand. To have them clipped too, say how many clips to cut from each.
 - **Your own videos, no link needed:** tap **My videos in YouTube Studio**. Sign in, choose **Content**, then a video's
   three dots and **Download**. The video opens in the app. This is YouTube's own download, so YouTube decides the
   quality (often 720p).
@@ -97,6 +99,19 @@ place of the file. Only fetch videos you own or have permission to use; YouTube'
 otherwise. `clips_youtube.py` is the only file that uses the network. yt-dlp is looked for in `CLIPS_YTDLP`, beside
 the installed app, in `Documents\yt-dlp`, then on PATH.
 
+### Many videos at once
+
+1. In **Get from YouTube**, paste your channel link (like `youtube.com/@yourname`) and pick **Live streams** beside it
+   (or Videos, or Shorts), then press **Get**.
+2. Type numbers, for example 1 to 10 (1 is the newest), or dates like 2026-11-01 to 2026-11-30, and press **Tick them**.
+   You can also tick by hand. Finding dates looks up some videos one by one, so it takes a little while.
+3. To have them clipped too, tick **After getting them, cut the best ... clips of each**. It uses the main window's
+   preset, lengths, weights and shape. Flashing stretches are never picked this way.
+4. Press **Get**. Each video's clips go in `clips\<video name>` inside the download folder.
+
+A batch needs no sign-in for public videos. Private and unlisted videos are not on the channel pages, so get those one
+at a time with **My videos in YouTube Studio...**.
+
 ### Live streams
 
 Paste the stream's link and press **Get**.
@@ -124,6 +139,9 @@ in again for each fetch; a playlist's one sign-in covers reading the list and ge
 **Your own videos without a link:** press **My videos in YouTube Studio...**. A separate Chrome or Opera window opens;
 sign in, choose **Content**, then a video's three dots and **Download**. The window closes by itself and the video is
 filled in. This is YouTube's own download, so YouTube decides the quality (often 720p).
+
+**If downloads are slow:** choose **720p**, which is about half the size of 1080p (for a 48-minute stream, about
+185 MB instead of 350 MB). Most of the time is your internet connection and YouTube.
 
 Know the risk: YouTube can restrict or ban an account that downloads with other programs. Use it for your own videos,
 gently. Google may refuse to sign you in inside this window. If you are the video's owner, YouTube Studio's own

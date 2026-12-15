@@ -82,6 +82,13 @@ def signed():
     return "%s %s %s" % (seen[0][1], os.path.exists(seen[0][0]), seen[1][0])
 
 
+def numbered():
+    """Videos 2 to 3 of a listing, by number; no network is used for numbers."""
+    import json
+    videos = json.dumps([{"url": "u%d" % i, "live": i == 0} for i in range(6)])
+    return fetcher().choose(videos, "2", "3", "", "", True, None)
+
+
 def studio():
     """Only a secure YouTube or Google address is given the sign-in, redirects included."""
     f = fetcher()

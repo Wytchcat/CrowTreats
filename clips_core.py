@@ -4,6 +4,7 @@ Pure functions: measurements in, suggestions out. Same measurements always give 
 Measurements dict (see clips_ffmpeg.measure):
   duration (s), has_audio (bool), loudness [(t, dB)] every ~0.5 s, silences [(start, end)], scenes [t, ...]
 """
+import datetime
 import bisect
 import re
 import statistics
@@ -300,6 +301,55 @@ def pick_best(suggestions, n=5, min_gap=5.0):
         if len(out) >= n:
             break
     return out
+
+
+def choose_videos(videos, first, last, start, end, day_of, newest_first=True):
+    """Indexes of the videos of a list asked for by number or by date. first and last count from 1 at the top of the
+    list (the newest, on a channel); start and end are dates as YYYY-MM-DD. Fill in numbers or dates; a blank end is
+    open. day_of(video) gives its date and is asked for as few videos as possible. Live and upcoming ones do not count."""
+    first, last, start, end = (str(x).strip() for x in (first, last, start, end))
+    real = [i for i, v in enumerate(videos) if not v.get("live")]
+    if (first or last) and (start or end):
+        raise ClipsError("Fill in numbers or dates, not both.")
+    if first or last:
+        try:
+            a, b = int(first or 1), int(last or len(real))
+        except ValueError:
+            raise ClipsError("The numbers must be whole numbers.")
+        if not 1 <= a <= b or a > len(real):
+            raise ClipsError("There are %d videos, so choose numbers from 1 to %d." % (len(real), len(real)))
+        return real[a - 1:b]
+    if not (start or end):
+        raise ClipsError("Fill in numbers or dates first.")
+    try:
+        lo = datetime.date.fromisoformat(start) if start else datetime.date.min
+        hi = datetime.date.fromisoformat(end) if end else datetime.date.max
+    except ValueError:
+        raise ClipsError("Write dates as year-month-day, for example 2026-11-30.")
+    if lo > hi:
+        raise ClipsError("The first date is after the last one.")
+    known = {}
+
+    def day(k):
+        if k not in known:
+            known[k] = day_of(videos[real[k]])
+        return known[k]
+    window = range(len(real))
+    if newest_first:        # find the edges by halving, then look at a few on each side, as a channel is not strictly in order
+        def first_where(test):
+            a, b = 0, len(real)
+            while a < b:
+                mid = (a + b) // 2
+                if test(day(mid)):
+                    b = mid
+                else:
+                    a = mid + 1
+            return a
+        window = range(max(0, first_where(lambda d: d <= hi) - 3), min(len(real), first_where(lambda d: d < lo) + 3))
+    found = [real[k] for k in window if lo <= day(k) <= hi]
+    if not found:
+        raise ClipsError("No videos from those dates were found.")
+    return found
 
 
 def cues_for_clip(cues, start, end):
