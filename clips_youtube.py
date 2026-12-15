@@ -72,8 +72,8 @@ def parse(url, tab="videos"):
             return "list", "https://www.youtube.com/playlist?list=" + lid
     elif parts and (parts[0].startswith("@") or (parts[0] in ("channel", "c", "user") and len(parts) > 1)):
         name = parts[:1] if parts[0].startswith("@") else parts[:2]
-        if parts[len(name):len(name) + 1] and parts[len(name)] in TABS:
-            tab = parts[len(name)]        # the link says which part of the channel
+        if tab == "videos" and parts[len(name):len(name) + 1] and parts[len(name)] in TABS:
+            tab = parts[len(name)]        # the link says which part of the channel, unless the window's choice says otherwise
         return "list", "https://www.youtube.com/%s/%s" % (urllib.parse.quote("/".join(name), safe="/@-_.%"), tab)
     raise bad
 

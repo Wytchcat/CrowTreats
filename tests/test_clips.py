@@ -578,6 +578,7 @@ class BatchTest(unittest.TestCase):
         self.assertEqual(yt.parse("youtube.com/@who", "streams")[1], base + "streams")
         self.assertEqual(yt.parse("youtube.com/@who")[1], base + "videos")
         self.assertEqual(yt.parse("youtube.com/@who/about")[1], base + "videos")
+        self.assertEqual(yt.parse("youtube.com/@who/videos", "streams")[1], base + "streams")     # the choice beside the link wins
 
 
 @unittest.skipUnless(tool("ffmpeg") and tool("ffprobe"), "ffmpeg not installed")
