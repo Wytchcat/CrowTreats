@@ -56,6 +56,17 @@ def text_menu(event):
     m.grab_release()
 
 
+FORCE_AFTER, ABANDON_AFTER = 8.0, 4.0       # seconds after Cancel: cut off its programs; stop waiting for it
+
+
+def stop_programs():
+    """Cut off every ffmpeg and yt-dlp this app started, whatever they are doing."""
+    fx.kill_all()
+    y = sys.modules.get("clips_youtube")
+    if y is not None:
+        y._stop_all()
+
+
 def read_clip_report(folder):
     """(video title, [(start, end, score, why, clip file)]) from the report.md beside clips made from a link."""
     title, rows = os.path.basename(folder), []
@@ -107,6 +118,7 @@ def apply_theme(root):
     s.map("Treeview.Heading", background=[("active", FIELD)])
     s.configure("Horizontal.TProgressbar", background=ACCENT)
     s.configure("Dim.TLabel", foreground=DIM)
+    s.configure("Status.TLabel", foreground=ACCENT_HI, font=BOLD)       # what it is doing, in the orange
     s.configure("Working.TLabel", background=FIELD, foreground=FG, font=BOLD)
 
 
@@ -273,7 +285,7 @@ class ClipsWindow:
         self.progress = ttk.Progressbar(main, mode="determinate", maximum=1)
         self.progress.grid(row=5, column=0, sticky="ew", pady=(8, 4))
         self.status = tk.StringVar(self.root, "Choose a video, then press Suggest clips.")
-        line = ttk.Label(main, textvariable=self.status, style="Dim.TLabel", justify="left")
+        line = ttk.Label(main, textvariable=self.status, style="Status.TLabel", justify="left")
         line.grid(row=6, column=0, sticky="ew")
         line.bind("<Configure>", lambda e: line.configure(wraplength=e.width))
 
@@ -475,9 +487,28 @@ class ClipsWindow:
 
     def do_cancel(self):
         self.cancel.set()
+        self.status.set("Cancelling...")
         if self.remote:
             self.remote.set()
-        self.status.set("Cancelling...")
+        # Cancel is asked of the job politely first; if it has not stopped, its programs are cut off, and after that
+        # the window stops waiting for it
+        self.root.after(int(FORCE_AFTER * 1000), self.force_stop)
+
+    def force_stop(self):
+        if not (self.busy and self.cancel.is_set()):
+            return
+        log("Cancel: the job did not stop, cutting off its programs")
+        stop_programs()
+        self.root.after(int(ABANDON_AFTER * 1000), self.abandon)
+
+    def abandon(self):
+        if self.busy and self.cancel.is_set():
+            log("Cancel: the job still did not answer; the window stopped waiting for it")
+            self.remote = None
+            self._busy(False)
+            self.status.set("Stopped. The job did not answer to Cancel, so it was cut off.")
+            if self.yw is not None and self.yw.winfo_exists():
+                self.yw.abandon()
 
     def on_close(self):
         if self.remote:
@@ -485,6 +516,7 @@ class ClipsWindow:
                        yes="Stop and close", no="Keep working"):
                 return
             self.remote.set()
+            stop_programs()
         if self.worker and self.worker.is_alive():
             if not ask(self.root, "Stop and close?", "A job is still running. Stop it and close the window?",
                        yes="Stop and close", no="Keep working"):

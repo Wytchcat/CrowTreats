@@ -291,6 +291,27 @@ def child():
     check("their place in the video and why are shown", w.tree.set("2", "why") == "why 2" and w.tree.set("2", "start") == cw.clock(200.0),
           (w.tree.set("2", "why"), w.tree.set("2", "start")))
     w.youtube()
+    # a job that ignores Cancel is cut off, then the window stops waiting for it
+    cw.FORCE_AFTER, cw.ABANDON_AFTER = 0.5, 0.5
+    stuck = threading.Event()
+    real_only2 = ww.yt.clips_only
+    ww.yt.clips_only = lambda *a, **k: (stuck.wait(60), (["x"], d, 1.0))[1]       # never looks at cancel
+    killed = []
+    real_stop = cw.stop_programs
+    cw.stop_programs = lambda: killed.append(1)
+    yw.link.set("https://youtu.be/abcdefghijk")
+    yw.go()
+    pump(lambda: w.busy, 5)
+    w.do_cancel()
+    pump(lambda: not w.busy, 6)
+    check("Cancel cuts off a job that ignores it, and the window is free again",
+          killed and not w.busy and "did not answer" in w.status.get() and w.remote is None, (killed, w.busy, w.status.get()))
+    stuck.set()
+    pump(seconds=0.5)
+    cw.stop_programs = real_stop
+    ww.yt.clips_only = real_only2
+    cw.FORCE_AFTER, cw.ABANDON_AFTER = 8.0, 4.0
+    w.youtube()
     check("the Get from YouTube button brings the same window back", yw.state() == "normal" and w.yw is yw, yw.state())
     ww.yt.clips_only = real_only
     yw.only.set(False)
