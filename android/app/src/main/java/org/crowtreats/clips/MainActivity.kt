@@ -713,7 +713,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun watch(s: Suggestion) {
         startActivity(Intent(this, WatchActivity::class.java).putExtra("path", Work.video?.absolutePath)
-            .putExtra("start", s.start).putExtra("end", s.end))
+            .putExtra("start", s.start).putExtra("end", s.end)
+            .putExtra("shape", shapes[findViewById<Spinner>(R.id.shape).selectedItemPosition]))
     }
 
     /** As on the PC, two ticked clips never overlap. */

@@ -56,6 +56,28 @@ def text_menu(event):
     m.grab_release()
 
 
+def read_clip_report(folder):
+    """(video title, [(start, end, score, why, clip file)]) from the report.md beside clips made from a link."""
+    title, rows = os.path.basename(folder), []
+    try:
+        with open(os.path.join(folder, "report.md"), encoding="utf-8") as f:
+            lines = f.read().splitlines()
+    except OSError:
+        return title, rows
+    for ln in lines:
+        if ln.startswith("# Clips report: "):
+            title = ln[len("# Clips report: "):]
+        cells = [c.strip() for c in ln.strip().strip("|").split("|")]
+        if len(cells) >= 5 and cells[0].startswith("clip-"):
+            path = os.path.join(folder, cells[0] + ".mp4")
+            try:
+                if os.path.isfile(path):
+                    rows.append((float(cells[1]), float(cells[2]), float(cells[3]), "|".join(cells[4:]), path))
+            except ValueError:
+                pass
+    return title, rows
+
+
 def apply_theme(root):
     root.configure(bg=BG)
     for kind in ("TEntry", "TSpinbox", "Entry"):
@@ -137,6 +159,8 @@ class ClipsWindow:
         self.q = queue.Queue()
         self.cancel = threading.Event()
         self.worker = None
+        self.review_only = False        # the list is of clips already made, not suggestions to cut
+        self.yw, self.remote = None, None       # the Get from YouTube window, and the cancel switch of a job it handed over
         self.measured = {}      # (path, size, mtime) -> measurements, so presets and weights re-score at once
         self.data = None        # (src, measurements, cues, notes, suggestions) of the list on screen
         self.ticked = set()     # ranks
@@ -267,6 +291,7 @@ class ClipsWindow:
         if key == "video":      # a new video: the old list and folder no longer belong to it
             self.paths["out"].set(os.path.join(os.path.dirname(p), "clips", os.path.splitext(os.path.basename(p))[0]))
             self.saved_in = None
+            self.review_only = False
             self.show([])
             self.data = None
             self._busy(False)
@@ -292,7 +317,58 @@ class ClipsWindow:
 
     def youtube(self):
         import clips_youtube_window        # only now is any network code loaded
-        clips_youtube_window.YouTubeWindow(self.root, self.fetched, self.batch_settings)
+        if self.yw is not None and self.yw.winfo_exists():       # the same window comes back, with its list
+            self.yw.deiconify()
+            self.yw.lift()
+            return
+        self.yw = clips_youtube_window.YouTubeWindow(self.root, self.fetched, self.batch_settings, self)
+
+    def review(self, folders):
+        """List clips already made (by the Get from YouTube window) so they can be watched and chosen from here."""
+        sug, saved, titles = [], {}, len(folders) > 1
+        for folder in folders:
+            title, rows = read_clip_report(folder)
+            for start, end, score, why, path in rows:
+                rank = len(sug) + 1
+                sug.append({"rank": rank, "start": start, "end": end, "score": score, "overlaps": [],
+                            "why": ("%s: %s" % (title, why)) if titles else why, "sig": {"flashing": False}})
+                saved[rank] = path
+        if not sug:
+            return
+        self.review_only = True
+        self.data = (None, None, [], [], sug)
+        self.show(sug)
+        self.saved, self.saved_in = saved, folders[0] if len(folders) == 1 else os.path.dirname(folders[0])
+        for iid in self.tree.get_children():
+            self.tree.set(iid, "saved", os.path.basename(saved[int(iid)]))
+        first = self.tree.get_children()[0]
+        self.tree.selection_set(first)
+        self.tree.focus(first)
+        self._busy(False)
+        self.status.set("Made %d clip%s, listed here. Select one and press Watch to see it as it will look. "
+                        "The times are where each one is in its video. They are saved in %s"
+                        % (len(sug), "" if len(sug) == 1 else "s", self.saved_in))
+
+    # ---- the Get from YouTube window hands a long job to this one, so progress shows here ----
+    def remote_start(self, cancel):
+        self.remote = cancel
+        self.cancel.clear()
+        self.what, self.since = "Getting clips from YouTube", time.time()
+        self.progress.configure(value=0)
+        self.status.set("Getting clips from YouTube...")
+        self._busy(True)
+
+    def remote_step(self, text):
+        self.what = text.rstrip(". ")
+        self.status.set(text)
+
+    def remote_done(self, text, failed):
+        self.remote = None
+        self._busy(False)
+        self.progress.configure(value=0 if failed else 1)
+        self.status.set(text)
+        if failed and text != "Cancelled.":
+            tell(self.root, "Clips", text)
 
     def batch_settings(self):
         """The cutting choices on this window, for cutting a batch. ValueError when a box is not a number."""
@@ -346,6 +422,7 @@ class ClipsWindow:
         except ValueError:
             return tell(self.root, "Clips", "Lengths, the number of suggestions and the weights must be numbers.")
         extra = [self.paths[k].get().strip() or None for k in ("subs", "hints", "chat")]
+        self.review_only = False
         self.show([])
         self.data = None
         self.status.set("Reading the video...")
@@ -398,9 +475,16 @@ class ClipsWindow:
 
     def do_cancel(self):
         self.cancel.set()
+        if self.remote:
+            self.remote.set()
         self.status.set("Cancelling...")
 
     def on_close(self):
+        if self.remote:
+            if not ask(self.root, "Stop and close?", "Clips are still being fetched from YouTube. Stop and close the window?",
+                       yes="Stop and close", no="Keep working"):
+                return
+            self.remote.set()
         if self.worker and self.worker.is_alive():
             if not ask(self.root, "Stop and close?", "A job is still running. Stop it and close the window?",
                        yes="Stop and close", no="Keep working"):
@@ -417,7 +501,7 @@ class ClipsWindow:
     def _busy(self, busy):
         self.busy = busy
         self.suggest_btn.state(["disabled"] if busy else ["!disabled"])
-        self.cut_btn.state(["!disabled"] if not busy and self.data else ["disabled"])
+        self.cut_btn.state(["!disabled"] if not busy and self.data and not self.review_only else ["disabled"])
         self.cancel_btn.state(["!disabled"] if busy else ["disabled"])
         self.watch_btn.state(["!disabled"] if not busy and self.data and self.tree.selection() else ["disabled"])
         self.folder_btn.state(["!disabled"] if self.saved_in else ["disabled"])

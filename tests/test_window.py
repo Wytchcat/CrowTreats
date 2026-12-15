@@ -263,7 +263,17 @@ def child():
     check("fetching only the clips is on to start with", yw.only.get() and yw.only_n.get() == "5")
     import clips_youtube_window as ww
     asked, real_only, real_start = [], ww.yt.clips_only, os.startfile
-    ww.yt.clips_only = lambda url, folder, quality, n=5, **kw: asked.append((url, n, kw["reframe"])) or (["a"] * n, folder, 12.0)
+    def fake_only(url, folder, quality, n=5, **kw):
+        asked.append((url, n, kw["reframe"]))
+        out = os.path.join(folder, "a video [abcdefghijk]")
+        os.makedirs(out, exist_ok=True)
+        rows = ["| clip-%d | %d.0 | %d.0 | 3.00 | why %d |" % (i, i * 100, i * 100 + 30, i) for i in range(1, n + 1)]
+        with open(os.path.join(out, "report.md"), "w", encoding="utf-8") as f:
+            f.write("# Clips report: a video\n\n| Clip | Start | End | Score | Why |\n|---|---|---|---|---|\n" + "\n".join(rows) + "\n")
+        for i in range(1, n + 1):
+            open(os.path.join(out, "clip-%d.mp4" % i), "wb").close()
+        return ["x"] * n, out, 12.0
+    ww.yt.clips_only = fake_only
     yw.link.set("https://youtu.be/abcdefghijk")
     yw.folder.set(os.path.join(d, "only"))
     yw.go()
@@ -272,6 +282,16 @@ def child():
     check("then one link gives clips straight away, with the main window's shape",
           asked == [("https://www.youtube.com/watch?v=abcdefghijk", 5, w.reframe.get())] and "Made 5 clips" in yw.status.get(),
           (asked, yw.status.get()))
+    check("the pop-up steps aside and the main window shows how it went",
+          yw.state() == "withdrawn" and not w.busy and "Made 5 clips" in w.status.get() and w.remote is None,
+          (yw.state(), w.busy, w.status.get()))
+    check("the clips made come back as a list in the main window to watch",
+          len(w.tree.get_children()) == 5 and len(w.saved) == 5 and w.review_only and w.cut_btn.instate(["disabled"])
+          and all(os.path.isfile(f) for f in w.saved.values()), (len(w.tree.get_children()), len(w.saved), w.review_only))
+    check("their place in the video and why are shown", w.tree.set("2", "why") == "why 2" and w.tree.set("2", "start") == cw.clock(200.0),
+          (w.tree.set("2", "why"), w.tree.set("2", "start")))
+    w.youtube()
+    check("the Get from YouTube button brings the same window back", yw.state() == "normal" and w.yw is yw, yw.state())
     ww.yt.clips_only = real_only
     yw.only.set(False)
     yw.link.set("https://evil.example/watch?v=abcdefghijk")
@@ -294,6 +314,11 @@ def child():
     check("a playlist is listed with its videos unticked", len(yw.tree.get_children()) == 2 and not yw.ticked, yw.status.get())
     yw.on_click(type("E", (), {"x": 20, "y": yw.tree.bbox("0", "#1")[1] + 5})())
     check("ticking a video counts it", yw.ticked == {0}, yw.ticked)
+    yw.toggle_all()
+    check("the Get heading ticks them all", yw.ticked == {0, 1} and yw.tree.heading("tick", "text").startswith("\u2611"), yw.ticked)
+    yw.toggle_all()
+    check("and again unticks them all", yw.ticked == set() and yw.tree.heading("tick", "text").startswith("\u2610"), yw.ticked)
+    yw.on_click(type("E", (), {"x": 20, "y": yw.tree.bbox("0", "#1")[1] + 5})())
     # a batch: tick by number, get them, then each one is cut on its own
     import clips_youtube_window as ww
     cut, real_auto, real_ask = [], ww.fx.auto_clips, ww.ask

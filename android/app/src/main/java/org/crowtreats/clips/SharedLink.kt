@@ -51,9 +51,22 @@ object SharedLink {
                 return Found(Kind.LIST, "https://www.youtube.com/playlist?list=$list")
             }
             path.startsWith("/@") || path.startsWith("/channel/") || path.startsWith("/c/") || path.startsWith("/user/") ->
-                return Found(Kind.LIST, "https://www.youtube.com$path")
+                return Found(Kind.LIST, "https://www.youtube.com" + channelPath(path))
         }
         return null
+    }
+
+    /** As on the PC: of a channel's pages only videos, streams and shorts are kept ("live" is streams); a link to any
+     *  other page (featured, about, home) means the channel itself, so the phone asks which part. */
+    private fun channelPath(path: String): String {
+        val parts = path.trim('/').split('/')
+        val base = parts.take(if (parts[0].startsWith("@")) 1 else 2)
+        val part = when (val next = parts.getOrNull(base.size)) {
+            "videos", "streams", "shorts" -> next
+            "live" -> "streams"
+            else -> null
+        }
+        return "/" + (base + listOfNotNull(part)).joinToString("/")
     }
 
     private fun video(id: String): Found? =

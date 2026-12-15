@@ -17,9 +17,25 @@ object Dialogs {
     fun pick(context: Context, title: String, rows: List<String>, yes: String, no: String, already: List<Int> = emptyList(),
              onYes: (List<Int>) -> Unit): AlertDialog {
         val ticked = sortedSetOf<Int>().apply { addAll(already) }
-        return AlertDialog.Builder(context).setTitle(title)
-            .setMultiChoiceItems(rows.toTypedArray(), BooleanArray(rows.size) { it in ticked }) { _, i, on -> if (on) ticked.add(i) else ticked.remove(i) }
-            .setPositiveButton(yes) { _, _ -> onYes(ticked.toList()) }.setNegativeButton(no, null).show()
+        val selectAll = context.getString(R.string.select_all)
+        var refresh: () -> Unit = {}
+        val dialog = AlertDialog.Builder(context).setTitle(title)
+            .setMultiChoiceItems(rows.toTypedArray(), BooleanArray(rows.size) { it in ticked }) { _, i, on -> if (on) ticked.add(i) else ticked.remove(i); refresh() }
+            .setPositiveButton(yes) { _, _ -> onYes(ticked.toList()) }.setNegativeButton(no, null)
+            .setNeutralButton(selectAll, null).show()
+        // Select all / Clear all in one button; it must not close the box, so it is set after show()
+        val button = dialog.getButton(AlertDialog.BUTTON_NEUTRAL)
+        fun label() { button.text = if (ticked.size == rows.size) context.getString(R.string.clear_all) else selectAll }
+        refresh = ::label
+        label()
+        button.setOnClickListener {
+            val on = ticked.size < rows.size
+            ticked.clear()
+            if (on) ticked.addAll(rows.indices)
+            for (i in rows.indices) dialog.listView.setItemChecked(i, on)
+            label()
+        }
+        return dialog
     }
 
     /** A small form, with two ways on. Back or a tap outside does neither. */
