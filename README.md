@@ -25,6 +25,10 @@ To update, download the newest APK and install it over the old one. To remove it
 
 ## Using it on an Android phone
 
+**Fastest: clips without downloading the video.** Leave **Only fetch the clips** ticked, paste a YouTube link (or share
+it to the app), set how many clips, and tap **Fetch**. They are saved in **Movies/Clips**. Untick it to get the whole
+video and pick the moments yourself.
+
 ### 1. Get a video
 
 Use any one of these:
@@ -98,6 +102,17 @@ and only the subtitles the creator uploaded. On the command line, give a video l
 place of the file. Only fetch videos you own or have permission to use; YouTube's terms restrict downloading
 otherwise. `clips_youtube.py` is the only file that uses the network. yt-dlp is looked for in `CLIPS_YTDLP`, beside
 the installed app, in `Documents\yt-dlp`, then on PATH.
+
+### Clips without downloading the whole video
+
+In **Get from YouTube**, **Only fetch the clips** is ticked to start with. Paste a link (or list a channel and tick
+videos), set how many clips, and press **Get**. The tool fetches the video's sound to choose the moments, then only
+those stretches of the picture, in up to 1080p. For a 2-hour stream that is about 100 MB plus the clips, instead of
+about 850 MB.
+
+It picks by sound, captions the creator uploaded, and your preset, lengths, weights and shape from the main window.
+It does not see the picture while choosing, so scene changes are not counted; a stretch with flashing is passed over.
+To look through suggestions yourself, or for a stream that is still live, untick it.
 
 ### Many videos at once
 

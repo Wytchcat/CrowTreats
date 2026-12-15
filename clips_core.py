@@ -185,7 +185,7 @@ def _signals(ix, s, e, hint_times):
     a, b = _within(ix["chat"], s, e)
     chatn = b - a
     hint = 1.0 if (any(s <= t < e for t in hint_times) or any(c[0] < e and c[1] > s for c in ix["hit_cues"])) else 0.0
-    flashing = any(sum(1 for x in scenes if x0 <= x < x0 + 1) > MAX_CUTS_PER_SECOND for x0 in {int(x) for x in scenes})
+    flashing = flashes(scenes)
     return {
         "peaks_n": peaks, "peaks": min(peaks / mins / 6.0, 1.0),
         "speech_pct": round(speech * 100), "speech": speech,
@@ -195,6 +195,11 @@ def _signals(ix, s, e, hint_times):
         "chat_n": chatn, "chat_pm": chatn / mins, "chat": min(chatn / mins / 30.0, 1.0),
         "hint": hint, "flashing": flashing,
     }
+
+
+def flashes(scenes):
+    """True when some one second holds more scene cuts than is safe to watch."""
+    return any(sum(1 for x in scenes if x0 <= x < x0 + 1) > MAX_CUTS_PER_SECOND for x0 in {int(x) for x in scenes})
 
 
 def suggest(m, *, preset=DEFAULT_PRESET, weights=None, min_len=20.0, max_len=60.0, count=20,

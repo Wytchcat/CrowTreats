@@ -31,6 +31,14 @@ class UpdateTest {
         assertEquals("T (recorded 1).mp4||3|True|True", check().callAttr("recording").toString())
     }
 
+    @Test fun clipsAreMadeFromPiecesOfAVideo() {
+        val folder = File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir, "from-link")
+        folder.deleteRecursively()
+        folder.mkdirs()
+        assertEquals("2 True", check().callAttr("from_link", folder.absolutePath).toString())
+        folder.deleteRecursively()
+    }
+
     @Test fun videosAreChosenByNumber() {
         assertEquals("[2, 3]", check().callAttr("numbered").toString())
     }

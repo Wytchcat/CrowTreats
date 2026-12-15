@@ -55,6 +55,35 @@
             android:text="@string/rights_note"
             android:textSize="13sp" />
 
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:baselineAligned="false"
+            android:orientation="horizontal">
+
+            <CheckBox
+                android:id="@+id/onlyClips"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:checked="true"
+                android:text="@string/only_clips" />
+
+            <EditText
+                android:id="@+id/onlyCount"
+                android:layout_width="56dp"
+                android:layout_height="48dp"
+                android:autofillHints=""
+                android:gravity="center"
+                android:inputType="number"
+                android:text="5" />
+        </LinearLayout>
+
+        <Spinner
+            android:id="@+id/shape"
+            android:layout_width="match_parent"
+            android:layout_height="48dp" />
+
         <CheckBox
             android:id="@+id/signIn"
             android:layout_width="wrap_content"
@@ -147,12 +176,6 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="horizontal">
-
-            <Spinner
-                android:id="@+id/shape"
-                android:layout_width="0dp"
-                android:layout_height="48dp"
-                android:layout_weight="1" />
 
             <Button
                 android:id="@+id/cut"

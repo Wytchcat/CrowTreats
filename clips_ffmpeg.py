@@ -29,11 +29,11 @@ def find_ffmpeg(name="ffmpeg"):
     return p
 
 
-def _run(cmd, cancel=None):
+def _run(cmd, cancel=None, cwd=None):
     if cancel is not None and cancel.is_set():
         raise core.ClipsError("Cancelled.")
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-                         encoding="utf-8", errors="replace", creationflags=CREATE_NO_WINDOW)
+                         encoding="utf-8", errors="replace", creationflags=CREATE_NO_WINDOW, cwd=cwd)
     out = err = None
     while True:
         try:
@@ -79,13 +79,13 @@ def parse_scenes(text):
     return [float(m.group(1)) for m in re.finditer(r"pts_time:([\d.]+)", text)]
 
 
-def probe(path):
+def probe(path, picture=True):
     rc, out, err = _run([find_ffmpeg("ffprobe"), "-v", "error", "-print_format", "json", "-show_format", "-show_streams", path])
     if rc != 0:
         raise core.ClipsError("This file could not be read as a video, so it was left alone.")
     d = json.loads(out)
     streams = d.get("streams", [])
-    if not any(s.get("codec_type") == "video" for s in streams):
+    if picture and not any(s.get("codec_type") == "video" for s in streams):
         raise core.ClipsError("This file has no picture, so it was left alone.")
     try:
         dur = float(d["format"]["duration"])
@@ -119,10 +119,10 @@ def find_scenes(path, duration, threshold, cancel, step):
     return scenes
 
 
-def measure(path, cancel=None, silence_db=-35, silence_min=0.4, scene_threshold=0.3, progress=None):
-    """progress(done, of, what) is called before each measuring pass."""
+def measure(path, cancel=None, silence_db=-35, silence_min=0.4, scene_threshold=0.3, progress=None, picture=True):
+    """progress(done, of, what) is called before each measuring pass. picture=False measures a sound file only."""
     step = progress or (lambda *a: None)
-    info = probe(path)
+    info = probe(path, picture)
     ff = find_ffmpeg()
     m = {"duration": info["duration"], "has_audio": info["has_audio"], "loudness": [], "silences": [], "scenes": [],
          "subtitle_tracks": info["subtitle_tracks"]}
@@ -134,7 +134,8 @@ def measure(path, cancel=None, silence_db=-35, silence_min=0.4, scene_threshold=
                              "-f", "null", "-"], cancel)
         m["silences"] = parse_silences(err, info["duration"])
         m["loudness"] = parse_loudness(out)
-    m["scenes"] = find_scenes(path, info["duration"], scene_threshold, cancel, step)
+    if picture:
+        m["scenes"] = find_scenes(path, info["duration"], scene_threshold, cancel, step)
     return m
 
 
@@ -241,9 +242,10 @@ def _esc_filter_path(p):
     return p.replace("\\", "/").replace(":", "\\:").replace("'", "\\'")
 
 
-def build_cut_command(src, dst, start, end, *, reframe="blur", srt_path=None, ffmpeg="ffmpeg"):
+def build_cut_command(src, dst, start, end, *, reframe="blur", srt_path=None, ffmpeg="ffmpeg", sound=None, offset=0.0):
     """reframe: 'blur' (whole picture over a blurred copy, nothing cropped), 'crop' (centre crop) or 'stack'
-    (two people side by side: left half on top, right half below)."""
+    (two people side by side: left half on top, right half below). For a piece of a longer video, offset is where the
+    piece src begins in it, and sound is the whole sound, to be used in place of the piece's."""
     if reframe == "crop":
         vf = "crop='min(iw,ih*9/16)':'min(ih,iw*16/9)',scale=1080:1920"
         chain = "[0:v]%s[v0]" % vf
@@ -263,18 +265,23 @@ def build_cut_command(src, dst, start, end, *, reframe="blur", srt_path=None, ff
         style = "FontSize=14,Alignment=2,MarginV=60,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BorderStyle=1,Outline=3"
         chain += ";[v0]subtitles='%s'%s:force_style='%s'[v1]" % (_esc_filter_path(srt_path), SUBS_OPTIONS, style + SUBS_STYLE)
         last = "v1"
-    return [ffmpeg, "-nostdin", "-y", "-v", "error", "-ss", "%.3f" % start, "-t", "%.3f" % (end - start), "-hwaccel", "auto", "-i", src,
-            "-filter_complex", chain, "-map", "[%s]" % last, "-map", "0:a?"] + VIDEO_ENCODE + [
+    length = "%.3f" % (end - start)
+    more = ["-ss", "%.3f" % start, "-t", length, "-i", sound] if sound else []
+    return [ffmpeg, "-nostdin", "-y", "-v", "error", "-ss", "%.3f" % max(0.0, start - offset), "-t", length, "-hwaccel", "auto",
+            "-i", src] + more + ["-filter_complex", chain, "-map", "[%s]" % last, "-map", "1:a" if sound else "0:a?"] + VIDEO_ENCODE + [
             "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", dst]
 
 
-def cut_clips(src, outdir, picks, *, cues=(), reframe="blur", overwrite=False, cancel=None, progress=None):
+def cut_clips(src, outdir, picks, *, cues=(), reframe="blur", overwrite=False, cancel=None, progress=None, first=1,
+              sound=None, offset=0.0):
     """Cut each pick into outdir/clip-N.mp4 via a temp file then rename, so no half-written clip is ever left.
     Existing clips are skipped unless overwrite. Returns (made, skipped)."""
     os.makedirs(outdir, exist_ok=True)
     ff = find_ffmpeg()
+    # ffmpeg is run inside the temp folder, so whole paths are given
+    src, sound = os.path.abspath(src), os.path.abspath(sound) if sound else None
     made, skipped = [], []
-    for i, c in enumerate(picks, 1):
+    for i, c in enumerate(picks, first):
         dst = os.path.join(outdir, "clip-%d.mp4" % i)
         if os.path.exists(dst) and not overwrite:
             skipped.append(dst); continue
@@ -283,10 +290,13 @@ def cut_clips(src, outdir, picks, *, cues=(), reframe="blur", overwrite=False, c
             srt = None
             cc = core.cues_for_clip(cues, c["start"], c["end"]) if cues else []
             if cc:
-                srt = os.path.join(tmpd, "c.srt")
-                open(srt, "w", encoding="utf-8").write(core.srt_text(cc))
-            tmp = os.path.join(tmpd, "clip.mp4")
-            rc, _, err = _run(build_cut_command(src, tmp, c["start"], c["end"], reframe=reframe, srt_path=srt, ffmpeg=ff), cancel)
+                # named without its folder: a folder such as "NASA's ..." cannot be written inside ffmpeg's filter text
+                srt = "c.srt"
+                with open(os.path.join(tmpd, srt), "w", encoding="utf-8") as f:
+                    f.write(core.srt_text(cc))
+            tmp = os.path.abspath(os.path.join(tmpd, "clip.mp4"))
+            rc, _, err = _run(build_cut_command(src, tmp, c["start"], c["end"], reframe=reframe, srt_path=srt, ffmpeg=ff,
+                                             sound=sound, offset=offset), cancel, cwd=tmpd)
             if rc != 0:
                 raise core.ClipsError("ffmpeg could not cut clip %d: %s" % (i, err.strip()[-300:]))
             os.replace(tmp, dst)
@@ -317,3 +327,155 @@ def auto_clips(video, subs, outdir, n=5, *, preset=core.DEFAULT_PRESET, weights=
     with open(os.path.join(outdir, "report.md"), "w", encoding="utf-8") as f:
         f.write(core.report_md(name, m, picks, notes))
     return made, skipped
+
+
+# ---- clips straight from a link: the whole video is never fetched ----
+# YouTube serves a video as a fragmented MP4 with an index (sidx) near the front, saying which bytes hold which seconds.
+# So the whole sound (small) is fetched to choose the moments, and then only those stretches of the picture. Nothing here
+# uses the network: the caller gives read(first, last) -> the bytes of that range of a file ("" past its end).
+
+CHUNK = 4 * 1024 * 1024
+MARGIN = 1.0        # seconds fetched either side of a clip
+
+
+def _boxes(data):
+    """(type, start, end) of the boxes at the top level of an MP4 whose beginning data is."""
+    at = 0
+    while at + 8 <= len(data):
+        size, kind, head = int.from_bytes(data[at:at + 4], "big"), data[at + 4:at + 8], 8
+        if size == 1 and at + 16 <= len(data):
+            size, head = int.from_bytes(data[at + 8:at + 16], "big"), 16
+        if size < head:
+            return
+        yield kind, at, at + size
+        at += size
+
+
+def index(read):
+    """(the file's opening boxes without the index, [(second, seconds, first byte, bytes)] of its fragments)."""
+    bad = core.ClipsError("This video is not stored so that pieces can be fetched. Get the whole video instead.")
+    head = read(0, 256 * 1024 - 1)
+    while True:
+        boxes = list(_boxes(head))
+        found = [b for b in boxes if b[0] == b"sidx"]
+        if found and found[0][2] <= len(head):
+            break
+        need = found[0][2] if found else (boxes[-1][2] + 64 * 1024 if boxes else 0)
+        if not len(head) < need <= 16 * 1024 * 1024 or any(b[0] == b"moof" for b in boxes):
+            raise bad
+        more = read(len(head), need - 1)
+        if not more:
+            raise bad
+        head += more
+    _, start, end = found[0]
+    d = head[start + 8:end]
+    wide = 8 if d[0] else 4
+    scale = int.from_bytes(d[8:12], "big")
+    when = int.from_bytes(d[12:12 + wide], "big")
+    at = end + int.from_bytes(d[12 + wide:12 + 2 * wide], "big")
+    p = 12 + 2 * wide + 4
+    fragments = []
+    for i in range(int.from_bytes(d[p - 2:p], "big")):
+        size, length = int.from_bytes(d[p:p + 4], "big"), int.from_bytes(d[p + 4:p + 8], "big")
+        if size >> 31 or not scale:      # an index of indexes
+            raise bad
+        fragments.append((when / scale, length / scale, at, size))
+        when, at, p = when + length, at + size, p + 12
+    if not fragments:
+        raise bad
+    return b"".join(head[a:b] for k, a, b in boxes if k in (b"ftyp", b"moov")), fragments
+
+
+def save_range(read, first, last, f, cancel=None, progress=None):
+    """Bytes first..last (last None = to the end) written to the open file f, a chunk at a time."""
+    at = first
+    while last is None or at <= last:
+        if cancel is not None and cancel.is_set():
+            raise core.ClipsError("Cancelled.")
+        want = CHUNK if last is None else min(CHUNK, last - at + 1)
+        data = read(at, at + want - 1)
+        f.write(data)
+        at += len(data)
+        if progress:
+            progress(at - first)
+        if len(data) < want:
+            if last is not None:
+                raise core.ClipsError("The download ended early. Try again.")
+            break
+    return at - first
+
+
+def save_piece(read, opening, fragments, start, end, path, cancel=None):
+    """The fragments that cover start..end, as a playable file. Returns the second at which it begins."""
+    cover = [f for f in fragments if f[0] + f[1] > start and f[0] < end] or fragments[-1:]
+    with open(path, "wb") as f:
+        f.write(opening)
+        save_range(read, cover[0][2], cover[-1][2] + cover[-1][3] - 1, f, cancel)
+    return cover[0][0] - fragments[0][0]      # as ffmpeg counts: from where the video's own clock starts
+
+
+def link_clips(info, reader, outdir, n=5, *, preset=core.DEFAULT_PRESET, weights=None, min_len=20.0, max_len=60.0,
+               spread=False, reframe="blur", cancel=None, progress=None):
+    """Cut the best n clips of an online video. info is what yt-dlp says about it, with the picture and the sound chosen
+    as two MP4 files; reader(one of those) gives its read function. Flashing stretches are passed over.
+    Returns (files made, bytes fetched). progress(done, of, what)."""
+    step = progress or (lambda *a: None)
+    try:
+        formats = info["requested_formats"]
+        picture = next(f for f in formats if f.get("vcodec") not in (None, "none"))
+        voice = next(f for f in formats if f.get("vcodec") in (None, "none"))
+    except (KeyError, StopIteration, TypeError):
+        raise core.ClipsError("This video's picture and sound could not be found. Get the whole video instead.")
+    os.makedirs(outdir, exist_ok=True)
+    work = tempfile.mkdtemp(prefix="clips_link_", dir=outdir)
+    try:
+        sound, size = os.path.join(work, "sound.m4a"), voice.get("filesize") or voice.get("filesize_approx") or 0
+        with open(sound, "wb") as f:
+            fetched = save_range(reader(voice), 0, None, f, cancel,
+                                 lambda got: step(min(got, size), size, "Fetching the sound: %d MB" % (got // 1000000)))
+        subs = None
+        for track in (info.get("requested_subtitles") or {}).values():
+            subs = os.path.join(work, "subs." + ("srt" if track.get("ext") == "srt" else "vtt"))
+            with open(subs, "wb") as f:
+                fetched += save_range(reader(track), 0, None, f, cancel)
+            break
+        m = measure(sound, cancel=cancel, progress=progress, picture=False)
+        cues, hint_times, hint_words, chat, notes = load_inputs(sound, m, subs, None, None, cancel=cancel)
+        count = max(20, n * 4)
+        found = core.distinct(core.suggest(m, preset=preset, weights=weights, min_len=min_len, max_len=max_len,
+                                           spread=spread, hint_times=hint_times, hint_words=hint_words, chat=chat,
+                                           cues=cues, count=count if spread else 100000), count)
+        wanted = core.pick_best(found, n * 2)        # spares, for any that turn out to flash
+        if not wanted:
+            raise core.ClipsError("Nothing to clip: no stretch fits the length range.")
+        read = reader(picture)
+        opening, fragments = index(read)
+        made, used = [], []
+        for c in wanted:
+            if len(made) >= n:
+                break
+            number = len(made) + 1
+            step(len(made), n, "Fetching clip %d of %d" % (number, min(n, len(wanted))))
+            piece = os.path.join(work, "piece.mp4")
+            begins = save_piece(read, opening, fragments, c["start"] - MARGIN, c["end"] + MARGIN, piece, cancel)
+            fetched += os.path.getsize(piece)
+            rc, out, _ = _run([find_ffmpeg(), "-nostdin", "-v", "error", "-ss", "%.3f" % max(0.0, c["start"] - begins),
+                               "-t", "%.3f" % (c["end"] - c["start"]), "-i", piece, "-an", "-vf",
+                               "select='gt(scene,0.3)',metadata=print:file=-", "-f", "null", "-"], cancel)
+            if rc != 0:
+                raise core.ClipsError("A fetched piece could not be read. Get the whole video instead.")
+            if core.flashes(parse_scenes(out)):
+                notes = notes + ["Passed over a stretch with flashing at %d s." % c["start"]]
+                continue
+            step(len(made), n, "Cutting clip %d" % number)
+            new, _ = cut_clips(piece, outdir, [c], cues=cues, reframe=reframe, cancel=cancel, first=number,
+                               sound=sound, offset=begins)
+            made += new or [os.path.join(outdir, "clip-%d.mp4" % number)]
+            used.append(c)
+        if not made:
+            raise core.ClipsError("Every likely stretch has flashing, so no clip was made.")
+        with open(os.path.join(outdir, "report.md"), "w", encoding="utf-8") as f:
+            f.write(core.report_md(info.get("title") or "video", m, used, notes))
+        return made, fetched
+    finally:
+        shutil.rmtree(work, ignore_errors=True)

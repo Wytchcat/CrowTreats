@@ -74,6 +74,7 @@ class MainActivity : AppCompatActivity() {
         spinner(R.id.quality, qualities)
         spinner(R.id.shape, listOf(getString(R.string.shape_blur), getString(R.string.shape_crop), getString(R.string.shape_stack)))
         button(R.id.fetch) { fetch() }
+        findViewById<CheckBox>(R.id.onlyClips).setOnClickListener { draw() }
         button(R.id.pick) { pickVideo.launch("video/*") }
         button(R.id.fetched) { fetched() }
         button(R.id.studio) { inStudio.launch(Intent(this, SignInActivity::class.java).putExtra(SignInActivity.STUDIO, true)) }
@@ -209,6 +210,10 @@ class MainActivity : AppCompatActivity() {
         }
         val quality = qualities[findViewById<Spinner>(R.id.quality).selectedItemPosition]
         val app = applicationContext
+        if (onlyClips()) {
+            withBattery { clipsOnly(listOf(found.url), quality, cookies, onlyCount()) }
+            return
+        }
         Jobs.run(app, getString(R.string.looking_up), { _ -> fetcher(app).callAttr("look", found.url, quality, cookies).toString() }) { result ->
             result.onSuccess { offer(found.url, quality, JSONObject(it), cookies) }.onFailure { Work.message = Jobs.why(it) }
         }
@@ -233,6 +238,7 @@ class MainActivity : AppCompatActivity() {
     /** Which videos: by number, by date, or ticked by hand; and whether to cut each one afterwards. */
     private fun askRange(videos: List<Listed>, json: String, newestFirst: Boolean, cookies: String) {
         val view = layoutInflater.inflate(R.layout.range, null)
+        if (onlyClips()) view.findViewById<EditText>(R.id.autoCount).setText(onlyCount().toString())
         fun text(id: Int) = view.findViewById<EditText>(id).text.toString().trim()
         fun cuts() = text(R.id.autoCount).toIntOrNull()?.coerceIn(0, 50) ?: 0
         Dialogs.form(this, getString(R.string.range_title, videos.size), view, getString(R.string.range_tick), getString(R.string.range_myself), {
@@ -263,6 +269,15 @@ class MainActivity : AppCompatActivity() {
             val picks = ticked.map { videos[it] }
             if (cookies.isNotEmpty() && picks.size > 1) {
                 Dialogs.tell(this, getString(R.string.fetch_title), getString(R.string.sign_in_one))
+                return@pick
+            }
+            if (onlyClips()) {
+                val n = if (cuts > 0) cuts else onlyCount()
+                val lines = listOfNotNull(Phone.lowBattery(this)?.let { getString(R.string.battery_text, it) },
+                    getString(R.string.only_batch, picks.size))
+                Dialogs.ask(this, getString(R.string.fetch_title), lines.joinToString("\n"), getString(R.string.fetch), getString(R.string.cancel)) {
+                    clipsOnly(picks.map { it.url }, quality, cookies, n)
+                }
                 return@pick
             }
             val gb = picks.sumOf { it.seconds } / 3600.0 * (GB_PER_HOUR[quality] ?: 2)
@@ -317,6 +332,54 @@ class MainActivity : AppCompatActivity() {
                 val got = JSONObject(it)
                 load(File(got.getString("video")), got.getString("subs"), got.getString("title"))
                 Work.message = if (chosen != null) getString(R.string.batch_done, got, urls.size, made) else getString(R.string.fetched_all, got)
+                if (failed.isNotEmpty()) Work.message += " " + getString(R.string.batch_failed, failed.joinToString(", "))
+            }.onFailure { Work.message = Jobs.why(it) }
+        }
+    }
+
+    private fun onlyClips() = findViewById<CheckBox>(R.id.onlyClips).isChecked
+
+    private fun onlyCount() = findViewById<EditText>(R.id.onlyCount).text.toString().toIntOrNull()?.coerceIn(1, 50) ?: 5
+
+    /** Clips of each video straight from its link: only the sound and the chosen moments are fetched. */
+    private fun clipsOnly(urls: List<String>, quality: String, cookies: String, n: Int) {
+        val chosen = options.read()?.toString()
+        if (chosen == null) {
+            Dialogs.tell(this, getString(R.string.options), getString(R.string.options_numbers))
+            return
+        }
+        val shape = shapes[findViewById<Spinner>(R.id.shape).selectedItemPosition]
+        val app = applicationContext
+        var mb = 0
+        val saved = mutableListOf<Pair<String, Uri>>()
+        val failed = mutableListOf<Int>()
+        Jobs.run(app, getString(R.string.looking_up), { listener ->
+            urls.forEachIndexed { i, url ->
+                val head = if (urls.size > 1) app.getString(R.string.video_of, i + 1, urls.size) + " " else ""
+                val out = File(app.cacheDir, "cut")
+                out.deleteRecursively()
+                try {      // one bad video does not stop the rest
+                    val got = JSONObject(fetcher(app).callAttr("clips_only", url, quality, out.absolutePath, chosen, shape, n,
+                        Jobs.Listener { d, o, w -> listener.progress(d, o, head + w) }, cookies).toString())
+                    mb += got.getInt("mb")
+                    val base = got.getString("title").replace(Regex("[^\\w .()\\[\\]-]"), "_").take(60)
+                    val files = got.getJSONArray("files")
+                    for (k in 0 until files.length()) {
+                        val file = File(files.getString(k))
+                        val name = "$base - ${file.name.removeSuffix(".mp4")}.mp4"
+                        saved.add(name to Saver.save(app, file, name))
+                    }
+                } catch (e: Exception) {
+                    if (urls.size == 1 || Jobs.why(e) == "Cancelled.") throw e
+                    failed.add(i + 1)
+                } finally {
+                    out.deleteRecursively()
+                }
+            }
+        }) { result ->
+            result.onSuccess {
+                Work.saved = saved
+                Work.message = getString(R.string.only_done, saved.size, mb)
                 if (failed.isNotEmpty()) Work.message += " " + getString(R.string.batch_failed, failed.joinToString(", "))
             }.onFailure { Work.message = Jobs.why(it) }
         }
@@ -613,13 +676,14 @@ class MainActivity : AppCompatActivity() {
         show(R.id.cancel, busy)
         show(R.id.recording, Recorder.running)
         text(R.id.recordingStatus, getString(if (Recorder.stopping) R.string.saving_recording else R.string.recording_live, Recorder.bytes / 1_000_000))
-        for (id in listOf(R.id.fetch, R.id.pick, R.id.fetched, R.id.update, R.id.signIn, R.id.studio)) findViewById<View>(id).isEnabled = !busy
+        for (id in listOf(R.id.fetch, R.id.pick, R.id.fetched, R.id.update, R.id.signIn, R.id.studio, R.id.onlyClips, R.id.onlyCount)) findViewById<View>(id).isEnabled = !busy
         if (Recorder.running) findViewById<View>(R.id.update).isEnabled = false
         text(R.id.videoName, Work.title)
         show(R.id.videoName, Work.title.isNotEmpty())
         show(R.id.suggest, Work.video != null && !busy)
-        show(R.id.optionsButton, Work.video != null && !busy)
-        show(R.id.options, Work.video != null && !busy && Work.optionsOpen)
+        val options = (Work.video != null || onlyClips()) && !busy
+        show(R.id.optionsButton, options)
+        show(R.id.options, options && Work.optionsOpen)
         text(R.id.inputs, listOf(R.string.subs_file to Work.subs, R.string.hints_file to Work.hints, R.string.chat_file to Work.chat)
             .filter { it.second.isNotEmpty() }.joinToString("\n") { "${getString(it.first)}: ${File(it.second).name.substringAfter('_')}" })
         show(R.id.cutRow, Work.suggestions.isNotEmpty() && !busy)
