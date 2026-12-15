@@ -259,6 +259,20 @@ def child():
     w.youtube()
     yw = [x for x in root.winfo_children() if x not in before][0]
     pump(seconds=0.3)
+    check("fetching only the clips is on to start with", yw.only.get() and yw.only_n.get() == "5")
+    import clips_youtube_window as ww
+    asked, real_only, real_start = [], ww.yt.clips_only, os.startfile
+    ww.yt.clips_only = lambda url, folder, quality, n=5, **kw: asked.append((url, n, kw["reframe"])) or (["a"] * n, folder, 12.0)
+    yw.link.set("https://youtu.be/abcdefghijk")
+    yw.folder.set(os.path.join(d, "only"))
+    yw.go()
+    pump(lambda: not yw.busy, 10)
+    pump(seconds=0.3)
+    check("then one link gives clips straight away, with the main window's shape",
+          asked == [("https://www.youtube.com/watch?v=abcdefghijk", 5, w.reframe.get())] and "Made 5 clips" in yw.status.get(),
+          (asked, yw.status.get()))
+    ww.yt.clips_only = real_only
+    yw.only.set(False)
     yw.link.set("https://evil.example/watch?v=abcdefghijk")
     yw.folder.set(os.path.join(d, "yt"))
     b = len(boxes)
@@ -314,6 +328,7 @@ def child():
     w.youtube()
     yw = [x for x in root.winfo_children() if x not in before][0]
     pump(seconds=0.3)
+    yw.only.set(False)
     check("sign-in starts off, with no sign-in note", yw.sign.get() == "Not signed in" and not yw.browser() and not yw.sign_note.winfo_ismapped())
     import clips_signin
     asked, real_sign_in = [], clips_signin.sign_in

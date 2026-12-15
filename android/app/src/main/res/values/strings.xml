@@ -103,4 +103,7 @@
     <string name="part_shorts">Shorts</string>
     <string name="batch_done">Fetched %1$d of %2$d videos and cut %3$d clips, saved in Movies, Clips.</string>
     <string name="batch_failed">These did not work: number %1$s.</string>
+    <string name="only_clips">Only fetch the clips, not the whole video. Clips of each:</string>
+    <string name="only_batch">Make clips from %1$d videos? Only their sound and the clips are fetched.</string>
+    <string name="only_done">%1$d clips saved in Movies, Clips. Fetched %2$d MB, not the whole videos.</string>
 </resources>

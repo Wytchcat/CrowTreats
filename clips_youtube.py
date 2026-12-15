@@ -7,6 +7,8 @@ import datetime
 import hashlib
 import json
 import os
+import urllib.error
+import re
 import queue
 import shutil
 import subprocess
@@ -221,6 +223,56 @@ def video_day(url, cancel=None, cookies=""):
             if len(day) == 8 and day.isdigit():
                 return datetime.date(int(day[:4]), int(day[4:6]), int(day[6:]))
     raise core.ClipsError("YouTube did not say the date of a video, so dates could not be used. Use numbers instead.")
+
+
+def _reader(fmt):
+    """read(first, last) for one of the addresses yt-dlp gave: YouTube's or Google's, over https, and nothing else."""
+    url, headers = fmt.get("url") or "", dict(fmt.get("http_headers") or {})
+    host = (urllib.parse.urlsplit(url).hostname or "").lower()
+    if not url.startswith("https://") or not host.endswith((".googlevideo.com", ".youtube.com")):
+        raise core.ClipsError("That video's address is not YouTube's, so it was not fetched.")
+
+    def read(first, last):
+        request = urllib.request.Request(url, headers=dict(headers, Range="bytes=%d-%d" % (first, last)))
+        for attempt in (1, 2, 3):
+            try:
+                with urllib.request.urlopen(request, timeout=60) as r:
+                    return r.read()
+            except urllib.error.HTTPError as e:
+                if e.code == 416:
+                    return b""      # past the end
+                raise core.ClipsError("YouTube refused part of the video (%d). Get the whole video instead." % e.code)
+            except OSError as e:
+                if attempt == 3:
+                    raise core.ClipsError("The download failed: %s" % e)
+                time.sleep(2)
+    return read
+
+
+def clips_only(url, folder, quality="1080p", n=5, cancel=None, progress=None, cookies="", **settings):
+    """The best n clips of one video, without fetching the whole of it. Returns (clip files, their folder, MB fetched).
+    progress(done, of, what); settings as clips_ffmpeg.link_clips."""
+    kind, address = parse(url)
+    if kind != "video":
+        raise core.ClipsError("That link is a playlist or channel. Pick videos from its list.")
+    top = 720 if quality == "720p" else 1080
+    picture = "bv*[height<=%d][ext=mp4][protocol=https]" % top
+    out = []
+    if progress:
+        progress(0, 0, "Looking up the video")
+    _run(["--no-playlist", "--simulate", "-J", "-f", "%s[vcodec^=avc]+ba[ext=m4a][protocol=https]/%s+ba[ext=m4a][protocol=https]"
+          % (picture, picture), "--write-subs", "--no-write-auto-subs", "--sub-langs", "en.*,-live_chat",
+          "--sub-format", "vtt/srt/best", "--", address], cancel, out.append, cookies)
+    try:
+        info = json.loads(next(x for x in out if x.startswith("{")))
+    except (StopIteration, ValueError):
+        raise core.ClipsError("YouTube did not say what this video is.")
+    if info.get("live_status") in ("is_live", "is_upcoming"):
+        raise core.ClipsError("That stream is not over. Untick 'Only fetch the clips' to record it.")
+    name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", info.get("title") or "video")[:80].strip(" .") or "video"
+    where = os.path.join(folder, "clips", "%s [%s]" % (name, address.rsplit("=", 1)[1]))
+    made, size = fx.link_clips(info, _reader, where, n, cancel=cancel, progress=progress, **settings)
+    return made, where, size / 1e6
 
 
 def fetch(url, folder, quality="1080p", cancel=None, progress=None, cookies=""):

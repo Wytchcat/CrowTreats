@@ -12,6 +12,7 @@ import re
 import shutil
 import sys
 import tempfile
+import urllib.error
 import threading
 import time
 import urllib.parse
@@ -272,6 +273,50 @@ def choose(videos, first, last, start, end, newest_first, listener, cookies=""):
         listener.progress(0.0, 0.0, "Checking dates (%d looked up)" % len(looked))
         return video_day(video["url"], cookies)
     return json.dumps(core.choose_videos(json.loads(videos), first, last, start, end, day_of, bool(newest_first)))
+
+
+def _reader(fmt):
+    """read(first, last) for one of the addresses yt-dlp gave: a secure one of YouTube's or Google's, nothing else."""
+    url, headers = _from_google(fmt.get("url") or ""), dict(fmt.get("http_headers") or {})
+    opener = urllib.request.build_opener(_Redirects)
+
+    def read(first, last):
+        request = urllib.request.Request(url, headers=dict(headers, Range="bytes=%d-%d" % (first, last)))
+        for attempt in (1, 2, 3):
+            try:
+                with opener.open(request, timeout=60) as r:
+                    return r.read()
+            except urllib.error.HTTPError as e:
+                if e.code == 416:
+                    return b""      # past the end
+                raise core.ClipsError("YouTube refused part of the video (%d). Untick Only fetch the clips." % e.code)
+            except OSError as e:
+                if attempt == 3:
+                    raise core.ClipsError("The download failed: %s" % e)
+                time.sleep(2)
+    return read
+
+
+def clips_only(url, quality, out_dir, options, shape, n, listener, cookies=""):
+    """The best n clips of one video, without fetching the whole of it. Returns JSON {files, title, mb}."""
+    o = json.loads(options)
+    picture = "bv*[height<=%d][ext=mp4][protocol=https]" % (720 if quality == "720p" else 1080)
+    opts = {"format": "%s[vcodec^=avc]+ba[ext=m4a][protocol=https]/%s[vcodec!^=av01]+ba[ext=m4a][protocol=https]" % (picture, picture),
+            "noplaylist": True, "quiet": True, "cachedir": False, "writesubtitles": True, "writeautomaticsub": False,
+            "subtitleslangs": ["en.*", "-live_chat"], "subtitlesformat": "vtt/srt/best"}
+    listener.progress(0.0, 0.0, "Looking up the video")
+    try:
+        with _signed(opts, cookies) as signed, yt_dlp.YoutubeDL(signed) as ydl:
+            info = ydl.extract_info(url, download=False)
+    except yt_dlp.utils.DownloadError as e:
+        raise _explain(e)
+    if info.get("live_status") in ("is_live", "is_upcoming"):
+        raise core.ClipsError("That stream is not over. Untick Only fetch the clips to record it.")
+    made, size = fx.link_clips(info, _reader, out_dir, int(n), preset=o["preset"], weights=o["weights"],
+                               min_len=float(o["min_len"]), max_len=float(o["max_len"]), spread=bool(o["spread"]),
+                               reframe=shape, cancel=engine.CANCEL,
+                               progress=lambda done, of, what: listener.progress(float(done), float(of), what))
+    return json.dumps({"files": made, "title": info.get("title") or "video", "mb": size // 1000000})
 
 
 def look(url, quality, cookies=""):

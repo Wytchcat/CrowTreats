@@ -97,6 +97,12 @@ class YouTubeWindow(tk.Toplevel):
         self.status = tk.StringVar(self, "Paste a video, playlist or channel link, then press Get.")
         ttk.Label(main, textvariable=self.status, style="Dim.TLabel", wraplength=580, justify="left").grid(
             row=6, column=0, columnspan=3, sticky="w", pady=(6, 0))
+        just = ttk.Frame(main, padding=(0, 6, 0, 0))
+        just.grid(row=9, column=0, columnspan=3, sticky="w")
+        self.only, self.only_n = tk.BooleanVar(self, True), tk.StringVar(self, "5")
+        ttk.Checkbutton(just, text="Only fetch the clips, not the whole video: the best", variable=self.only).pack(side="left")
+        ttk.Spinbox(just, textvariable=self.only_n, from_=1, to=20, width=4).pack(side="left", padx=6)
+        ttk.Label(just, text="of each").pack(side="left")
         self.protocol("WM_DELETE_WINDOW", self.close)
         entry.bind("<Return>", lambda e: self.go())
         entry.bind("<KeyRelease>", lambda e: e.keysym != "Return" and self.clear_list())
@@ -182,22 +188,24 @@ class YouTubeWindow(tk.Toplevel):
         folder, quality = self.folder.get().strip(), self.quality.get()
         if not folder:
             return tell(self, "YouTube", "Choose a folder to save into.")
+        only = None
+        if self.only.get() and not (not self.videos and self.is_list()):
+            only = self.cutting(self.only_n)
+            if only is None:
+                return
         if self.videos:
             picks = [self.videos[i] for i in sorted(self.ticked)]
             if not picks:
                 return tell(self, "YouTube", "Tick the videos you want first.")
             if len(picks) > 1 and self.browser():
                 return tell(self, "YouTube", "While signed in, get one video at a time, so your account is not flagged.")
+            if only:
+                return self.start(self.only_job, [v["url"] for v in picks], folder, quality, self.browser(), only)
             auto = None
             if self.auto.get():
-                try:
-                    count = int(self.auto_n.get())
-                    if not 1 <= count <= 50 or not self.settings:
-                        raise ValueError
-                    auto = dict(self.settings(), n=count)
-                except ValueError:
-                    return tell(self, "YouTube", "Choose how many clips (1 to 50), and check the lengths and weights "
-                                                 "in the main window.")
+                auto = self.cutting(self.auto_n)
+                if auto is None:
+                    return
             hours = sum(v["seconds"] for v in picks) / 3600.0
             if len(picks) > 1 and not ask(self, "Get several videos",
                                           "Get %d videos, about %.1f hours in all? At %s that is roughly %.0f GB."
@@ -211,8 +219,48 @@ class YouTubeWindow(tk.Toplevel):
         if kind == "list":
             self.newest_first = "/playlist?" not in address
             self.start(self.list_job, address, self.browser())
+        elif only:
+            self.start(self.only_job, [address], folder, quality, self.browser(), only)
         else:
             self.start(self.single_job, address, folder, quality, self.browser())
+
+    def is_list(self):
+        try:
+            return yt.parse(self.link.get())[0] == "list"
+        except core.ClipsError:
+            return False
+
+    def cutting(self, box):
+        """The cutting choices for clips made without a look first, or None after saying what is wrong."""
+        try:
+            count = int(box.get())
+            if not 1 <= count <= 50 or not self.settings:
+                raise ValueError
+            return dict(self.settings(), n=count)
+        except ValueError:
+            tell(self, "YouTube", "Choose how many clips (1 to 50), and check the lengths and weights in the main window.")
+
+    def only_job(self, addresses, folder, quality, browser, choices):
+        return self.signed_job(browser, False, self.only_clips, addresses, folder, quality, choices)
+
+    def only_clips(self, cookies, addresses, folder, quality, choices):
+        clips, total, failed, where = 0, 0.0, [], folder
+        for n, address in enumerate(addresses, 1):
+            head = "Video %d of %d: " % (n, len(addresses)) if len(addresses) > 1 else ""
+            try:        # one bad video does not stop the rest
+                made, where, mb = yt.clips_only(address, folder, quality, cancel=self.cancel, cookies=cookies,
+                                                progress=lambda done, of, what: self.q.put(("step", head + what)), **choices)
+                clips += len(made)
+                total += mb
+                log("clips from the link: %d in %s, %.0f MB fetched" % (len(made), where, mb))
+            except (core.ClipsError, OSError) as e:
+                if len(addresses) == 1 or self.cancel.is_set():
+                    raise
+                failed.append(n)
+                log("video %d: %s" % (n, e))
+        if not clips:
+            raise core.ClipsError("No clips were made. See the log.")
+        return clips, total, os.path.dirname(where) if len(addresses) > 1 else where, failed
 
     # ---- jobs (run off the window's thread; results come back through the queue) ----
     def start(self, job, *args):
@@ -373,6 +421,16 @@ class YouTubeWindow(tk.Toplevel):
                 tell(self, "YouTube", value)
         elif what == "update_job":
             self.status.set("yt-dlp updated." if value else "yt-dlp is already the latest.")
+        elif what == "only_job":
+            clips, mb, where, failed = value
+            text = "Made %d clips in %s, fetching %d MB instead of the whole video." % (clips, where, mb)
+            if failed:
+                text += " These did not work: number %s. See the log." % ", ".join(map(str, failed))
+            self.status.set(text)
+            try:
+                os.startfile(where)
+            except OSError:
+                pass
         elif what == "pick_job":
             self.ticked = set(value)
             for i in range(len(self.videos)):

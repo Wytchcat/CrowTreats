@@ -82,6 +82,29 @@ def signed():
     return "%s %s %s" % (seen[0][1], os.path.exists(seen[0][0]), seen[1][0])
 
 
+def from_link(folder):
+    """Two clips from a fragmented picture and sound on the phone, read by ranges as the real ones are. No network."""
+    import json, os
+    import clips_ffmpeg as fx
+    ff = fx.find_ffmpeg()
+    picture, voice = os.path.join(folder, "v.mp4"), os.path.join(folder, "a.m4a")
+    shape = ["-movflags", "+dash+global_sidx+frag_keyframe", "-frag_duration", "4000000"]
+    for args in (["-f", "lavfi", "-i", "testsrc2=s=640x360:r=25:d=90", "-c:v", "mpeg4", "-g", "100"] + shape + [picture],
+                 ["-f", "lavfi", "-i", "sine=d=90", "-af", "volume='if(lt(mod(t,9),1),0,1)':eval=frame", "-c:a", "aac"] + shape + [voice]):
+        rc, _, err = fx._run([ff, "-nostdin", "-v", "error", "-y"] + args)
+        assert rc == 0, err[-500:]
+
+    def reader(fmt):
+        def read(first, last):
+            with open(fmt["url"], "rb") as f:
+                f.seek(first)
+                return f.read(last - first + 1)
+        return read
+    info = {"title": "t", "requested_formats": [{"url": picture, "vcodec": "avc1"}, {"url": voice, "vcodec": "none"}]}
+    made, size = fx.link_clips(info, reader, os.path.join(folder, "out"), 2, min_len=8, max_len=12, reframe="blur")
+    return "%d %s" % (len(made), all(os.path.getsize(m) > 0 for m in made))
+
+
 def numbered():
     """Videos 2 to 3 of a listing, by number; no network is used for numbers."""
     import json

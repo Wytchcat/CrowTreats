@@ -580,6 +580,70 @@ class BatchTest(unittest.TestCase):
         self.assertEqual(yt.parse("youtube.com/@who/about")[1], base + "videos")
 
 
+@unittest.skipUnless(tool("ffmpeg") and tool("ffprobe"), "ffmpeg not installed")
+class FromLinkTest(unittest.TestCase):
+    """Clips without fetching the whole video, from two local fragmented MP4s laid out the way YouTube serves them."""
+    @classmethod
+    def setUpClass(cls):
+        cls.d = tempfile.mkdtemp(prefix="link-test-")
+        ff = fx.find_ffmpeg()
+        cls.picture, cls.voice = os.path.join(cls.d, "v.mp4"), os.path.join(cls.d, "a.m4a")
+        shape = ["-movflags", "+dash+global_sidx+frag_keyframe", "-frag_duration", "4000000"]
+        for args in (["-f", "lavfi", "-i", "testsrc2=s=640x360:r=25:d=120", "-c:v", "libx264", "-g", "100", "-bf", "2",
+                      "-preset", "ultrafast", "-b:v", "1500k"] + shape + [cls.picture],
+                     ["-f", "lavfi", "-i", "sine=d=120", "-af", "volume='if(lt(mod(t,9),1),0,1)':eval=frame", "-c:a", "aac"]
+                     + shape + [cls.voice]):
+            subprocess.run([ff, "-nostdin", "-v", "error", "-y"] + args, check=True, creationflags=fx.CREATE_NO_WINDOW)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.d, ignore_errors=True)
+
+    def reader(self, fmt):
+        def read(first, last):
+            with open(fmt["url"], "rb") as f:
+                f.seek(first)
+                data = f.read(last - first + 1)
+            self.fetched[fmt["url"]] = self.fetched.get(fmt["url"], 0) + len(data)
+            return data
+        return read
+
+    def test_only_the_wanted_pieces_of_the_picture_are_fetched_and_cut_at_the_right_second(self):
+        self.fetched = {}
+        info = {"title": "t", "requested_formats": [{"url": self.picture, "vcodec": "avc1"}, {"url": self.voice, "vcodec": "none"}]}
+        out = os.path.join(self.d, "out")
+        made, size = fx.link_clips(info, self.reader, out, 2, min_len=8, max_len=12, reframe="crop")
+        self.assertEqual([os.path.basename(m) for m in made], ["clip-1.mp4", "clip-2.mp4"])
+        self.assertEqual(sorted(os.listdir(out)), ["clip-1.mp4", "clip-2.mp4", "report.md"])
+        self.assertLess(self.fetched[self.picture], 0.6 * os.path.getsize(self.picture))
+        m = fx.measure(self.voice, picture=False)
+        picks = core.pick_best(core.distinct(core.suggest(m, min_len=8, max_len=12, count=100000), 20), 4)[:2]
+        for i, pick in enumerate(picks, 1):
+            clip = os.path.join(out, "clip-%d.mp4" % i)
+            got = self.frame(clip, 2, "scale=108:192")
+            off = min(sum(abs(x - y) for x, y in zip(got, self.frame(self.picture, pick["start"] + 2 + k / 25.0,
+                      "crop=ih*9/16:ih,scale=108:192"))) / len(got) for k in (-1, 0, 1))      # within one frame
+            self.assertLess(off, 3.0, "clip %d shows another moment" % i)
+            self.assertAlmostEqual(fx.probe(clip)["duration"], pick["end"] - pick["start"], delta=0.3)
+
+    def frame(self, path, second, shape):
+        raw = os.path.join(self.d, "frame.gray")
+        subprocess.run([fx.find_ffmpeg(), "-nostdin", "-v", "error", "-y", "-ss", "%.3f" % second, "-i", path, "-frames:v", "1",
+                        "-vf", shape + ",format=gray", "-f", "rawvideo", raw], check=True, creationflags=fx.CREATE_NO_WINDOW)
+        with open(raw, "rb") as f:
+            return f.read()
+
+    def test_a_file_without_an_index_is_refused(self):
+        with self.assertRaises(core.ClipsError):
+            fx.index(lambda a, b: (b"\0\0\0\x10ftypisom\0\0\0\0")[a:b + 1])
+
+    def test_only_youtubes_addresses_are_read(self):
+        import clips_youtube as yt
+        for url in ("http://r1.googlevideo.com/x", "https://evil.example/x", "https://googlevideo.com.evil.example/x", "file:///x", ""):
+            with self.assertRaises(core.ClipsError, msg=url):
+                yt._reader({"url": url})
+
+
 class SignInTest(unittest.TestCase):
     """The app's own sign-in window. The browser part runs a real headless Chrome with an empty profile and made-up
     cookies, so no window shows and no account is touched."""
