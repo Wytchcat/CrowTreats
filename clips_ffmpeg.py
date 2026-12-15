@@ -175,10 +175,21 @@ def load_inputs(src, m, subs=None, hints=None, chat=None, cancel=None):
     return cues, ht, hw, times, notes
 
 
-def watch_command(path, start=None, length=None, title="Clip"):
-    """ffplay: a whole file, or length seconds of it from start. Escape closes it; it closes by itself at the end."""
+PREVIEW = {   # the clip's shape at a small size, for playing a suggestion before it is saved
+    "blur": "split[a][b];[a]scale=180:320:force_original_aspect_ratio=increase,crop=180:320,%s,scale=360:640[bg];"
+            "[b]scale=360:640:force_original_aspect_ratio=decrease:force_divisible_by=2[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2" % BLUR,
+    "crop": "crop='min(iw,ih*9/16)':'min(ih,iw*16/9)',scale=360:640",
+    "stack": "split[l][r];[l]crop=iw/2:ih:0:0,scale=360:320:force_original_aspect_ratio=increase,crop=360:320:(iw-ow)/2:ih-oh[t];"
+             "[r]crop=iw/2:ih:iw/2:0,scale=360:320:force_original_aspect_ratio=increase,crop=360:320:(iw-ow)/2:ih-oh[b];[t][b]vstack",
+}
+
+
+def watch_command(path, start=None, length=None, title="Clip", reframe=None):
+    """ffplay: a whole file, or length seconds of it from start. Escape closes it; it closes by itself at the end.
+    With reframe, the picture is shown in the clip's tall shape (the file itself is not changed)."""
     part = [] if start is None else ["-ss", "%.3f" % start, "-t", "%.3f" % length]
-    return [find_ffmpeg("ffplay"), "-autoexit", "-loglevel", "error", "-y", "600", "-window_title", title] + part + ["-i", path]
+    shape = ["-vf", PREVIEW[reframe]] if reframe in PREVIEW else []
+    return [find_ffmpeg("ffplay"), "-autoexit", "-loglevel", "error", "-y", "600", "-window_title", title] + part + shape + ["-i", path]
 
 
 # ---- the parts of a live recording (the recording itself is in the network modules) ----

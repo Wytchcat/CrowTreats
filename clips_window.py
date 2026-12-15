@@ -490,7 +490,8 @@ class ClipsWindow:
                 cmd = fx.watch_command(saved, title="%s (Escape closes)" % os.path.basename(saved))
             else:
                 cmd = fx.watch_command(self.data[0], c["start"], c["end"] - c["start"],
-                                       title="Suggestion %d, not saved (Escape closes)" % c["rank"])
+                                       title="Suggestion %d, not saved (Escape closes)" % c["rank"],
+                                       reframe=self.reframe.get())
             self.stop_watching()
             self.player = subprocess.Popen(cmd, creationflags=fx.CREATE_NO_WINDOW, stdin=subprocess.DEVNULL,
                                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
