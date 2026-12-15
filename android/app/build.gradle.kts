@@ -11,8 +11,8 @@ android {
         applicationId = "org.crowtreats.clips"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "0.1.4"
+        versionCode = 6
+        versionName = "0.1.5"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += (findProperty("abis") as String? ?: "arm64-v8a,x86_64").split(",") }     // phones, and the emulator
     }
