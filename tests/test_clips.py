@@ -633,6 +633,14 @@ class FromLinkTest(unittest.TestCase):
         with open(raw, "rb") as f:
             return f.read()
 
+    def test_captions_cut_from_a_folder_with_an_apostrophe(self):
+        out = os.path.join(self.d, "NASA's [a, b]; 100% done")
+        cues = core.parse_subtitles("1\n00:00:00,000 --> 00:00:30,000\nHello\n")
+        made, _ = fx.cut_clips(os.path.relpath(self.picture) if os.path.splitdrive(self.picture)[0] == os.path.splitdrive(os.getcwd())[0]
+                               else self.picture, out, [{"start": 2.0, "end": 8.0}], cues=cues)
+        self.assertEqual([os.path.basename(m) for m in made], ["clip-1.mp4"])
+        self.assertEqual(os.listdir(out), ["clip-1.mp4"])
+
     def test_a_file_without_an_index_is_refused(self):
         with self.assertRaises(core.ClipsError):
             fx.index(lambda a, b: (b"\0\0\0\x10ftypisom\0\0\0\0")[a:b + 1])

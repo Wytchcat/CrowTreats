@@ -29,11 +29,11 @@ def find_ffmpeg(name="ffmpeg"):
     return p
 
 
-def _run(cmd, cancel=None):
+def _run(cmd, cancel=None, cwd=None):
     if cancel is not None and cancel.is_set():
         raise core.ClipsError("Cancelled.")
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-                         encoding="utf-8", errors="replace", creationflags=CREATE_NO_WINDOW)
+                         encoding="utf-8", errors="replace", creationflags=CREATE_NO_WINDOW, cwd=cwd)
     out = err = None
     while True:
         try:
@@ -278,6 +278,8 @@ def cut_clips(src, outdir, picks, *, cues=(), reframe="blur", overwrite=False, c
     Existing clips are skipped unless overwrite. Returns (made, skipped)."""
     os.makedirs(outdir, exist_ok=True)
     ff = find_ffmpeg()
+    # ffmpeg is run inside the temp folder, so whole paths are given
+    src, sound = os.path.abspath(src), os.path.abspath(sound) if sound else None
     made, skipped = [], []
     for i, c in enumerate(picks, first):
         dst = os.path.join(outdir, "clip-%d.mp4" % i)
@@ -288,11 +290,13 @@ def cut_clips(src, outdir, picks, *, cues=(), reframe="blur", overwrite=False, c
             srt = None
             cc = core.cues_for_clip(cues, c["start"], c["end"]) if cues else []
             if cc:
-                srt = os.path.join(tmpd, "c.srt")
-                open(srt, "w", encoding="utf-8").write(core.srt_text(cc))
-            tmp = os.path.join(tmpd, "clip.mp4")
+                # named without its folder: a folder such as "NASA's ..." cannot be written inside ffmpeg's filter text
+                srt = "c.srt"
+                with open(os.path.join(tmpd, srt), "w", encoding="utf-8") as f:
+                    f.write(core.srt_text(cc))
+            tmp = os.path.abspath(os.path.join(tmpd, "clip.mp4"))
             rc, _, err = _run(build_cut_command(src, tmp, c["start"], c["end"], reframe=reframe, srt_path=srt, ffmpeg=ff,
-                                             sound=sound, offset=offset), cancel)
+                                             sound=sound, offset=offset), cancel, cwd=tmpd)
             if rc != 0:
                 raise core.ClipsError("ffmpeg could not cut clip %d: %s" % (i, err.strip()[-300:]))
             os.replace(tmp, dst)
