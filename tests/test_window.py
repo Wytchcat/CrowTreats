@@ -256,9 +256,8 @@ def child():
     os.environ["CLIPS_YTDLP"] = fake
     fx_find = fx.find_ffmpeg
     fx.find_ffmpeg = lambda name: os.path.join(d, name)
-    before = set(root.winfo_children())
     w.youtube()
-    yw = [x for x in root.winfo_children() if x not in before][0]
+    yw = w.yw
     pump(seconds=0.3)
     check("fetching only the clips is on to start with", yw.only.get() and yw.only_n.get() == "5")
     import clips_youtube_window as ww
@@ -282,9 +281,9 @@ def child():
     check("then one link gives clips straight away, with the main window's shape",
           asked == [("https://www.youtube.com/watch?v=abcdefghijk", 5, w.reframe.get())] and "Made 5 clips" in yw.status.get(),
           (asked, yw.status.get()))
-    check("the pop-up steps aside and the main window shows how it went",
-          yw.state() == "withdrawn" and not w.busy and "Made 5 clips" in w.status.get() and w.remote is None,
-          (yw.state(), w.busy, w.status.get()))
+    check("the main window comes forward and says how it went",
+          w.book.select() == str(w.maintab) and not w.busy and "Made 5 clips" in w.status.get(),
+          (w.book.select(), w.busy, w.status.get()))
     check("the clips made come back as a list in the main window to watch",
           len(w.tree.get_children()) == 5 and len(w.saved) == 5 and w.review_only and w.cut_btn.instate(["disabled"])
           and all(os.path.isfile(f) for f in w.saved.values()), (len(w.tree.get_children()), len(w.saved), w.review_only))
@@ -301,18 +300,18 @@ def child():
     cw.stop_programs = lambda: killed.append(1)
     yw.link.set("https://youtu.be/abcdefghijk")
     yw.go()
-    pump(lambda: w.busy, 5)
-    w.do_cancel()
-    pump(lambda: not w.busy, 6)
-    check("Cancel cuts off a job that ignores it, and the window is free again",
-          killed and not w.busy and "did not answer" in w.status.get() and w.remote is None, (killed, w.busy, w.status.get()))
+    pump(lambda: yw.busy, 5)
+    yw.cancel_now()
+    pump(lambda: not yw.busy, 6)
+    check("Cancel cuts off a job that ignores it, and the tab is free again",
+          killed and not yw.busy and "did not answer" in yw.status.get(), (killed, yw.busy, yw.status.get()))
     stuck.set()
     pump(seconds=0.5)
     cw.stop_programs = real_stop
     ww.yt.clips_only = real_only2
     cw.FORCE_AFTER, cw.ABANDON_AFTER = 8.0, 4.0
     w.youtube()
-    check("the Get from YouTube button brings the same window back", yw.state() == "normal" and w.yw is yw, yw.state())
+    check("the Get from YouTube button brings back the same tab", w.book.select() == str(w.ytab) and w.yw is yw, w.book.select())
     ww.yt.clips_only = real_only
     yw.only.set(False)
     yw.link.set("https://evil.example/watch?v=abcdefghijk")
@@ -328,6 +327,7 @@ def child():
           w.paths["video"].get().endswith("a video [abcdefghijk].mp4") and w.paths["subs"].get().endswith(".en.srt"),
           (w.paths["video"].get(), w.paths["subs"].get()))
     check("its clips would be saved beside it", os.path.join("clips", "a video [abcdefghijk]") in w.paths["out"].get(), w.paths["out"].get())
+    w.youtube()
     yw.link.set("https://www.youtube.com/playlist?list=PLx")
     yw.go()
     pump(lambda: not yw.busy, 10)
@@ -362,7 +362,7 @@ def child():
           len(cut) == 2 and all(c[2] == 3 and c[3] == w.reframe.get() and os.sep + "clips" + os.sep in c[1] for c in cut)
           and "Cut 4 clips" in yw.status.get(), (cut, yw.status.get()))
     ww.fx.auto_clips, ww.ask = real_auto, real_ask
-    yw.close()
+    yw.reset()
 
     # signing in is off until a browser is chosen; a live stream is recorded until Stop
     for args, name in ((["-f", "lavfi", "-i", "testsrc2=s=320x180:r=15:d=6", "-c:v", "libx264"], "v.mp4"),
@@ -371,10 +371,10 @@ def child():
                        check=True, creationflags=0x08000000)
     fx.find_ffmpeg = fx_find
     os.environ["FAKE_LIVE"], os.environ["FAKE_SECONDS"] = "is_live", "40"
-    before = set(root.winfo_children())
     w.youtube()
-    yw = [x for x in root.winfo_children() if x not in before][0]
+    yw = w.yw
     pump(seconds=0.3)
+    yw.reset()
     yw.only.set(False)
     check("sign-in starts off, with no sign-in note", yw.sign.get() == "Not signed in" and not yw.browser() and not yw.sign_note.winfo_ismapped())
     import clips_signin
@@ -392,7 +392,7 @@ def child():
     check("a live stream shows as recording, with Stop", yw.cancel_btn.cget("text") == "Stop recording" and "LIVE" in yw.status.get()
           and yw.sofar_btn.winfo_ismapped(), (yw.cancel_btn.cget("text"), yw.status.get()))
     if shots:
-        shot(yw, os.path.join(shots, "youtube-live.png"))
+        shot(root, os.path.join(shots, "youtube-live.png"))
     yw.so_far()
     pump(lambda: "so far 1" in w.paths["video"].get(), 20)
     check("what is recorded so far can be used while it records", w.paths["video"].get().endswith("(so far 1).mp4") and yw.busy, w.paths["video"].get())
@@ -409,7 +409,7 @@ def child():
           asked == ["opera"] and not os.path.exists(jar) and yw.cookies is None and "--no-cookies-from-browser" in said
           and not {"--cookies-from-browser", "--username", "--password"} & set(said), (asked, jar))
     clips_signin.sign_in = real_sign_in
-    yw.close()
+    yw.reset()
     del os.environ["FAKE_LIVE"], os.environ["FAKE_SECONDS"]
     fx.find_ffmpeg = fx_find
     del os.environ["CLIPS_YTDLP"]
