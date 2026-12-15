@@ -7,22 +7,26 @@ import tkinter as tk
 from tkinter import filedialog, ttk
 
 import clips_core as core
+import clips_ffmpeg as fx
 import clips_signin as signin
 import clips_youtube as yt
 from clips_window import BG, TICK, UNTICK, ask, clock, dark_title, log, tell
 
-GB_PER_HOUR = {"1080p": 2, "best": 6}      # rough, only for the warning before a batch
+GB_PER_HOUR = {"1080p": 2, "720p": 1, "best": 6}      # rough, only for the warning before a batch
 NOT_SIGNED_IN = "Not signed in"
+TAB_NAMES = {"Videos": "videos", "Live streams": "streams", "Shorts": "shorts"}      # for a channel link
 LOW_DISK = 10 ** 9      # a recording stops by itself before the disk is full
 
 
 class YouTubeWindow(tk.Toplevel):
-    def __init__(self, parent, done):
-        """done(video, subtitles or None) is called after each fetched video."""
+    def __init__(self, parent, done, settings=None):
+        """done(video, subtitles or None) is called after each fetched video. settings() gives the main window's
+        cutting choices, for cutting a whole batch."""
         super().__init__(parent, bg=BG)
         self.done, self.q, self.cancel = done, queue.Queue(), threading.Event()
+        self.settings, self.newest_first = settings, True
         self.busy, self.videos, self.ticked = False, [], set()
-        self.recording, self.closing = None, False      # recording: the folder of the live stream being recorded
+        self.recording, self.closing, self.summary = None, False, None      # recording: the folder of the live stream being recorded
         self.title("Get from YouTube")
         self.transient(parent)
         dark_title(self)
@@ -37,6 +41,10 @@ class YouTubeWindow(tk.Toplevel):
         ttk.Label(main, text="Link").grid(row=0, column=0, sticky="w", padx=(0, 8))
         entry = ttk.Entry(main, textvariable=self.link)
         entry.grid(row=0, column=1, sticky="ew", pady=2)
+        self.tab = tk.StringVar(self, "Videos")
+        tabs = ttk.Combobox(main, textvariable=self.tab, values=list(TAB_NAMES), state="readonly", width=12)
+        tabs.grid(row=0, column=2, padx=(8, 0))
+        tabs.bind("<<ComboboxSelected>>", lambda e: self.clear_list())
         ttk.Label(main, text="Save in").grid(row=1, column=0, sticky="w")
         ttk.Entry(main, textvariable=self.folder).grid(row=1, column=1, sticky="ew", pady=2)
         ttk.Button(main, text="Choose...", command=self.choose).grid(row=1, column=2, padx=(8, 0))
@@ -58,6 +66,22 @@ class YouTubeWindow(tk.Toplevel):
             self.tree.heading(col, text=head)
             self.tree.column(col, width=width, stretch=col == "title", anchor="w" if col == "title" else "center")
         self.tree.grid(row=4, column=0, columnspan=3, sticky="nsew")
+        self.batch = ttk.Frame(main, padding=(0, 6, 0, 0))      # shown with a list
+        self.batch.grid(row=8, column=0, columnspan=3, sticky="ew")
+        self.batch.grid_remove()
+        self.first, self.last, self.day_from, self.day_to = (tk.StringVar(self) for _ in range(4))
+        for col, (text, var, width) in enumerate((("Numbers", self.first, 4), ("to", self.last, 4),
+                                                  ("or dates", self.day_from, 11), ("to", self.day_to, 11))):
+            ttk.Label(self.batch, text=text).grid(row=0, column=col * 2, sticky="w", padx=(0 if not col else 6, 4))
+            ttk.Entry(self.batch, textvariable=var, width=width).grid(row=0, column=col * 2 + 1, sticky="w")
+        self.pick_btn = ttk.Button(self.batch, text="Tick them", command=self.pick)
+        self.pick_btn.grid(row=0, column=8, padx=(8, 0))
+        cuts = ttk.Frame(self.batch)
+        cuts.grid(row=1, column=0, columnspan=9, sticky="w", pady=(4, 0))
+        self.auto, self.auto_n = tk.BooleanVar(self), tk.StringVar(self, "5")
+        ttk.Checkbutton(cuts, text="After getting them, cut the best", variable=self.auto).pack(side="left")
+        ttk.Spinbox(cuts, textvariable=self.auto_n, from_=1, to=20, width=4).pack(side="left", padx=6)
+        ttk.Label(cuts, text="clips of each (dates as 2026-11-30)").pack(side="left")
         self.tree.bind("<Button-1>", self.on_click)
         foot = ttk.Frame(main, padding=(0, 8, 0, 0))
         foot.grid(row=5, column=0, columnspan=3, sticky="ew")
@@ -143,6 +167,7 @@ class YouTubeWindow(tk.Toplevel):
             self.cookies = None
             self.videos, self.ticked = [], set()
             self.tree.delete(*self.tree.get_children())
+            self.batch.grid_remove()
 
     def on_click(self, e):
         iid = self.tree.identify_row(e.y)
@@ -163,17 +188,28 @@ class YouTubeWindow(tk.Toplevel):
                 return tell(self, "YouTube", "Tick the videos you want first.")
             if len(picks) > 1 and self.browser():
                 return tell(self, "YouTube", "While signed in, get one video at a time, so your account is not flagged.")
+            auto = None
+            if self.auto.get():
+                try:
+                    count = int(self.auto_n.get())
+                    if not 1 <= count <= 50 or not self.settings:
+                        raise ValueError
+                    auto = dict(self.settings(), n=count)
+                except ValueError:
+                    return tell(self, "YouTube", "Choose how many clips (1 to 50), and check the lengths and weights "
+                                                 "in the main window.")
             hours = sum(v["seconds"] for v in picks) / 3600.0
             if len(picks) > 1 and not ask(self, "Get several videos",
                                           "Get %d videos, about %.1f hours in all? At %s that is roughly %.0f GB."
                                           % (len(picks), hours, quality, hours * GB_PER_HOUR[quality]), yes="Get them"):
                 return
-            return self.start(self.fetch_job, [v["url"] for v in picks], folder, quality, self.browser())
+            return self.start(self.fetch_job, [v["url"] for v in picks], folder, quality, self.browser(), auto)
         try:
-            kind, address = yt.parse(self.link.get())
+            kind, address = yt.parse(self.link.get(), TAB_NAMES[self.tab.get()])
         except core.ClipsError as e:
             return tell(self, "YouTube", str(e))
         if kind == "list":
+            self.newest_first = "/playlist?" not in address
             self.start(self.list_job, address, self.browser())
         else:
             self.start(self.single_job, address, folder, quality, self.browser())
@@ -196,6 +232,20 @@ class YouTubeWindow(tk.Toplevel):
                 self.q.put(("error", "Something went wrong: %s: %s" % (type(e).__name__, e)))
         threading.Thread(target=run, daemon=True).start()
 
+    def pick(self):
+        if not self.busy and self.videos:
+            asked = [v.get() for v in (self.first, self.last, self.day_from, self.day_to)]
+            self.start(self.pick_job, list(self.videos), asked, self.newest_first)
+
+    def pick_job(self, videos, asked, newest_first):
+        looked = []
+
+        def day_of(video):
+            looked.append(1)
+            self.q.put(("step", "Checking dates (%d looked up)..." % len(looked)))
+            return yt.video_day(video["url"], self.cancel)
+        return core.choose_videos(videos, *asked, day_of=day_of, newest_first=newest_first)
+
     def list_job(self, address, browser):
         return self.signed_job(browser, True, lambda cookies: yt.listing(address, self.cancel, cookies))
 
@@ -216,19 +266,34 @@ class YouTubeWindow(tk.Toplevel):
         self.q.put(("one", (video, None)))
         return 1, folder, warnings
 
-    def fetch_job(self, addresses, folder, quality, browser=""):
-        return self.signed_job(browser, False, self.fetch_all, addresses, folder, quality)
+    def fetch_job(self, addresses, folder, quality, browser="", auto=None):
+        return self.signed_job(browser, False, self.fetch_all, addresses, folder, quality, auto)
 
-    def fetch_all(self, cookies, addresses, folder, quality):
-        warnings = []
+    def fetch_all(self, cookies, addresses, folder, quality, auto=None):
+        warnings, failed, got, clips = [], [], 0, 0
         for n, address in enumerate(addresses, 1):
             head = "Video %d of %d: " % (n, len(addresses)) if len(addresses) > 1 else ""
-            video, subs, problems = yt.fetch(address, folder, quality, self.cancel,
-                                             lambda text: self.q.put(("step", head + text)), cookies)
-            warnings += problems
-            log("fetched: " + video)
-            self.q.put(("one", (video, subs)))
-        return len(addresses), folder, warnings
+            try:        # in a batch, one bad video does not stop the rest
+                video, subs, problems = yt.fetch(address, folder, quality, self.cancel,
+                                                 lambda text: self.q.put(("step", head + text)), cookies)
+                warnings += problems
+                log("fetched: " + video)
+                self.q.put(("one", (video, subs)))
+                got += 1
+                if auto:
+                    out = os.path.join(folder, "clips", os.path.splitext(os.path.basename(video))[0])
+                    made, _ = fx.auto_clips(video, subs, out, cancel=self.cancel,
+                                            progress=lambda *a: self.q.put(("step", head + a[2])), **auto)
+                    clips += len(made)
+            except (core.ClipsError, OSError) as e:
+                if len(addresses) == 1 or self.cancel.is_set():
+                    raise
+                failed.append(n)
+                warnings.append("video %d: %s" % (n, e))
+        if not got:
+            raise core.ClipsError(warnings[-1])
+        self.q.put(("batch", (clips if auto else None, failed)))
+        return got, folder, warnings
 
     def so_far(self):
         """A copy of what is recorded, to cut clips from while the recording goes on."""
@@ -256,6 +321,7 @@ class YouTubeWindow(tk.Toplevel):
         self.cancel_btn.configure(state="normal" if busy else "disabled")
         self.sign_box.configure(state="disabled" if busy else "readonly")
         self.studio_btn.configure(state="disabled" if busy else "normal")
+        self.pick_btn.configure(state="disabled" if busy else "normal")
         if not busy:
             self.recording = None
             self.cancel_btn.configure(text="Cancel")
@@ -268,6 +334,8 @@ class YouTubeWindow(tk.Toplevel):
                 self.status.set(value)
             elif what == "one":
                 self.done(*value)
+            elif what == "batch":
+                self.summary = value
             elif what == "recording":
                 self.recording = value
                 self.cancel_btn.configure(text="Stop recording")
@@ -305,18 +373,33 @@ class YouTubeWindow(tk.Toplevel):
                 tell(self, "YouTube", value)
         elif what == "update_job":
             self.status.set("yt-dlp updated." if value else "yt-dlp is already the latest.")
+        elif what == "pick_job":
+            self.ticked = set(value)
+            for i in range(len(self.videos)):
+                self.tree.set(str(i), "tick", TICK if i in self.ticked else UNTICK)
+            self.tree.see(str(value[0]))
+            self.status.set("%d ticked. Press Get." % len(value))
         elif what == "list_job":
             self.videos, self.ticked = value, set()
             self.tree.delete(*self.tree.get_children())
             for i, v in enumerate(value):
                 self.tree.insert("", "end", iid=str(i), values=(UNTICK, clock(v["seconds"]), v["title"]))
-            self.status.set("%d videos. Tick the ones you want, then press Get." % len(value))
+            self.batch.grid()
+            self.status.set("%d videos, newest first. Tick the ones you want, or choose them by number or date below, "
+                            "then press Get." % len(value))
         else:
             count, folder, warnings = value
             for w in warnings:
                 log(w)
-            self.status.set("Saved %d video%s in %s. The last one is filled in on the main window."
-                            % (count, "" if count == 1 else "s", folder))
+            text = "Saved %d video%s in %s. The last one is filled in on the main window." % (
+                count, "" if count == 1 else "s", folder)
+            clips, failed = self.summary or (None, [])
+            self.summary = None
+            if clips is not None:
+                text += " Cut %d clips, in the clips folder there." % clips
+            if failed:
+                text += " These did not work: number %s. See the log." % ", ".join(map(str, failed))
+            self.status.set(text)
 
     def close(self):
         if self.recording:      # stop, keep what is recorded, then close

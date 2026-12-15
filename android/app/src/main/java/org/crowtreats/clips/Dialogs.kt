@@ -1,6 +1,7 @@
 package org.crowtreats.clips
 
 import android.content.Context
+import android.view.View
 import androidx.appcompat.app.AlertDialog
 
 /** Every pop-up in the app comes from here, in the app's colours. Back or a tap outside means No. */
@@ -13,12 +14,18 @@ object Dialogs {
         AlertDialog.Builder(context).setTitle(title).setMessage(text).setPositiveButton(R.string.close, null).show()
 
     /** Tick any number of rows. */
-    fun pick(context: Context, title: String, rows: List<String>, yes: String, no: String, onYes: (List<Int>) -> Unit): AlertDialog {
-        val ticked = sortedSetOf<Int>()
+    fun pick(context: Context, title: String, rows: List<String>, yes: String, no: String, already: List<Int> = emptyList(),
+             onYes: (List<Int>) -> Unit): AlertDialog {
+        val ticked = sortedSetOf<Int>().apply { addAll(already) }
         return AlertDialog.Builder(context).setTitle(title)
-            .setMultiChoiceItems(rows.toTypedArray(), null) { _, i, on -> if (on) ticked.add(i) else ticked.remove(i) }
+            .setMultiChoiceItems(rows.toTypedArray(), BooleanArray(rows.size) { it in ticked }) { _, i, on -> if (on) ticked.add(i) else ticked.remove(i) }
             .setPositiveButton(yes) { _, _ -> onYes(ticked.toList()) }.setNegativeButton(no, null).show()
     }
+
+    /** A small form, with two ways on. Back or a tap outside does neither. */
+    fun form(context: Context, title: String, view: View, yes: String, other: String, onYes: () -> Unit, onOther: () -> Unit): AlertDialog =
+        AlertDialog.Builder(context).setTitle(title).setView(view)
+            .setPositiveButton(yes) { _, _ -> onYes() }.setNeutralButton(other) { _, _ -> onOther() }.show()
 
     /** Tap one row. */
     fun one(context: Context, title: String, rows: List<String>, no: String, onPick: (Int) -> Unit): AlertDialog =

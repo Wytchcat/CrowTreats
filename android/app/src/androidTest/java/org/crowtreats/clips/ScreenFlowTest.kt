@@ -17,6 +17,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import org.json.JSONArray
 
 /** The whole screen flow on the device: share a video in, suggest, tick, cut, and the clip is saved. No network. */
 @RunWith(AndroidJUnit4::class)
@@ -35,6 +36,21 @@ class ScreenFlowTest {
             if (!ok) Thread.sleep(300)
         }
         assertTrue("$what (screen says: $status)", ok)
+    }
+
+    @Test fun aBatchVideoIsCutOnItsOwn() {
+        val video = File(context.cacheDir, "batch-in.mp4")
+        val out = File(context.cacheDir, "batch-out")
+        out.deleteRecursively()
+        val engine = Engine.get(context)
+        engine.callAttr("start_job")
+        engine.callAttr("make_test_video", video.absolutePath)
+        val options = """{"preset":"everything","weights":{},"min_len":20,"max_len":30,"count":5,"spread":false}"""
+        val made = JSONArray(engine.callAttr("auto", video.absolutePath, "", options, "blur", out.absolutePath, 2,
+            Jobs.Listener { _, _, _ -> }).toString())
+        assertEquals("two clips", 2, made.length())
+        assertTrue((0 until made.length()).all { File(made.getString(it)).length() > 0 })
+        out.deleteRecursively()
     }
 
     @Test fun sharedVideoIsSuggestedCutAndSaved() {

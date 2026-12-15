@@ -88,6 +88,16 @@ def cut(video, picks_json, shape, out_dir, listener):
     return json.dumps(made)
 
 
+def auto(video, subs, options, shape, out_dir, n, listener):
+    """For a batch: cut the best n clips of one video into out_dir; returns the file names as JSON."""
+    o = json.loads(options)
+    made, _ = fx.auto_clips(video, subs or None, out_dir, int(n), preset=o["preset"], weights=o["weights"],
+                            min_len=float(o["min_len"]), max_len=float(o["max_len"]), spread=bool(o["spread"]),
+                            reframe=shape, cancel=CANCEL,
+                            progress=lambda done, of, what: listener.progress(float(done), float(of), what))
+    return json.dumps(made)
+
+
 def _lower_half(ff, path):
     """One grey frame's lower half (where the captions sit), small, to see whether they were drawn."""
     raw = path + ".gray"

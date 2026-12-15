@@ -88,4 +88,19 @@
     <string name="studio_note">Choose Content, then a video\'s three dots and Download. YouTube decides the quality (often 720p). The page closes by itself and your sign-in is deleted.</string>
     <string name="studio_none">Nothing was downloaded from YouTube Studio.</string>
     <string name="studio_getting">Downloading your video…</string>
+    <string name="range_title">%1$d videos, newest first</string>
+    <string name="range_numbers">By number (1 is the newest)</string>
+    <string name="range_dates">Or by date (year-month-day)</string>
+    <string name="range_from">From</string>
+    <string name="range_to">To</string>
+    <string name="range_cut">Then cut this many clips of each</string>
+    <string name="range_cut_hint">Leave empty to only download</string>
+    <string name="range_tick">Tick these</string>
+    <string name="range_myself">Choose myself</string>
+    <string name="channel_part">Which of the channel\'s videos?</string>
+    <string name="part_videos">Videos</string>
+    <string name="part_streams">Live streams</string>
+    <string name="part_shorts">Shorts</string>
+    <string name="batch_done">Fetched %1$d of %2$d videos and cut %3$d clips, saved in Movies, Clips.</string>
+    <string name="batch_failed">These did not work: number %1$s.</string>
 </resources>

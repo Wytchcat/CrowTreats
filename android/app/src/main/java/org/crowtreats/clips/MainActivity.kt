@@ -199,7 +199,12 @@ class MainActivity : AppCompatActivity() {
         // the sign-in is taken for this fetch alone: it lives only as long as the steps below hold it
         val cookies = SignIn.take().takeIf { signed }.orEmpty()
         if (found.kind == SharedLink.Kind.LIST) {
-            listVideos(found.url, cookies)
+            if (channel.matches(found.url)) {
+                val parts = listOf(R.string.part_videos, R.string.part_streams, R.string.part_shorts).map { getString(it) }
+                Dialogs.one(this, getString(R.string.channel_part), parts, getString(R.string.cancel)) { i ->
+                    listVideos(found.url + "/" + listOf("videos", "streams", "shorts")[i], cookies)
+                }
+            } else listVideos(found.url, cookies)
             return
         }
         val quality = qualities[findViewById<Spinner>(R.id.quality).selectedItemPosition]
@@ -211,21 +216,45 @@ class MainActivity : AppCompatActivity() {
 
     private class Listed(val url: String, val title: String, val seconds: Int)
 
+    /** A channel link that does not say which of its pages. */
+    private val channel = Regex("""https://www\.youtube\.com/(@[^/]+|(channel|c|user)/[^/]+)""")
+
     private fun listVideos(url: String, cookies: String) {
         val app = applicationContext
         Jobs.run(app, getString(R.string.looking_up), { _ -> fetcher(app).callAttr("listing", url, cookies).toString() }) { result ->
             result.onSuccess {
                 val a = JSONArray(it)
-                choose((0 until a.length()).map { i -> a.getJSONObject(i).let { v -> Listed(v.getString("url"), v.getString("title"), v.getInt("seconds")) } }, cookies)
+                val videos = (0 until a.length()).map { i -> a.getJSONObject(i).let { v -> Listed(v.getString("url"), v.getString("title"), v.getInt("seconds")) } }
+                askRange(videos, it, "/playlist?" !in url, cookies)
             }.onFailure { Work.message = Jobs.why(it) }
         }
     }
 
+    /** Which videos: by number, by date, or ticked by hand; and whether to cut each one afterwards. */
+    private fun askRange(videos: List<Listed>, json: String, newestFirst: Boolean, cookies: String) {
+        val view = layoutInflater.inflate(R.layout.range, null)
+        fun text(id: Int) = view.findViewById<EditText>(id).text.toString().trim()
+        fun cuts() = text(R.id.autoCount).toIntOrNull()?.coerceIn(0, 50) ?: 0
+        Dialogs.form(this, getString(R.string.range_title, videos.size), view, getString(R.string.range_tick), getString(R.string.range_myself), {
+            val asked = listOf(R.id.first, R.id.last, R.id.dayFrom, R.id.dayTo).map { text(it) }
+            val n = cuts()
+            val app = applicationContext
+            Jobs.run(app, getString(R.string.looking_up), { listener ->
+                fetcher(app).callAttr("choose", json, asked[0], asked[1], asked[2], asked[3], newestFirst, listener, cookies).toString()
+            }) { result ->
+                result.onSuccess {
+                    val a = JSONArray(it)
+                    choose(videos, cookies, (0 until a.length()).map { i -> a.getInt(i) }, n)
+                }.onFailure { Work.message = Jobs.why(it) }
+            }
+        }, { choose(videos, cookies, emptyList(), cuts()) })
+    }
+
     /** Tick the videos of a playlist or channel, then say how big the lot roughly is before anything is downloaded. */
-    private fun choose(videos: List<Listed>, cookies: String) {
+    private fun choose(videos: List<Listed>, cookies: String, already: List<Int>, cuts: Int) {
         val quality = qualities[findViewById<Spinner>(R.id.quality).selectedItemPosition]
         val names = videos.map { if (it.seconds > 0) "${it.title}  (${clock(it.seconds.toDouble())})" else it.title }
-        Dialogs.pick(this, getString(R.string.pick_videos, videos.size), names, getString(R.string.fetch), getString(R.string.cancel)) { ticked ->
+        Dialogs.pick(this, getString(R.string.pick_videos, videos.size), names, getString(R.string.fetch), getString(R.string.cancel), already) { ticked ->
             if (ticked.isEmpty()) {
                 Work.message = getString(R.string.tick_videos)
                 draw()
@@ -246,33 +275,65 @@ class MainActivity : AppCompatActivity() {
             val lines = listOfNotNull(Phone.lowBattery(this)?.let { getString(R.string.battery_text, it) },
                 getString(R.string.batch_size, picks.size, gb, free))
             Dialogs.ask(this, getString(R.string.fetch_title), lines.joinToString("\n"), getString(R.string.fetch), getString(R.string.cancel)) {
-                downloadAll(picks.map { it.url }, quality, folder, cookies)
+                downloadAll(picks.map { it.url }, quality, folder, cookies, cuts)
             }
         }
     }
 
     /** One after another; the last one is opened. What was already fetched stays if a later one fails. */
-    private fun downloadAll(urls: List<String>, quality: String, folder: File, cookies: String) {
+    private fun downloadAll(urls: List<String>, quality: String, folder: File, cookies: String, cuts: Int) {
         val app = applicationContext
+        val chosen = if (cuts > 0) options.read() else null
+        if (cuts > 0 && chosen == null) {
+            Dialogs.tell(this, getString(R.string.options), getString(R.string.options_numbers))
+            return
+        }
+        val shape = shapes[findViewById<Spinner>(R.id.shape).selectedItemPosition]
+        var got = 0
+        var made = 0
+        val failed = mutableListOf<Int>()
         Jobs.run(app, getString(R.string.looking_up), { listener ->
             var last = ""
             urls.forEachIndexed { n, url ->
-                if (JSONObject(fetcher(app).callAttr("look", url, quality, cookies).toString()).optBoolean("live")) return@forEachIndexed
                 val head = app.getString(R.string.video_of, n + 1, urls.size)
-                last = fetcher(app).callAttr("fetch", url, folder.absolutePath, quality,
-                    Jobs.Listener { d, o, w -> listener.progress(d, o, "$head $w") }, cookies).toString()
+                val tell = Jobs.Listener { d, o, w -> listener.progress(d, o, "$head $w") }
+                try {      // one bad video does not stop the rest
+                    if (JSONObject(fetcher(app).callAttr("look", url, quality, cookies).toString()).optBoolean("live")) return@forEachIndexed
+                    last = fetcher(app).callAttr("fetch", url, folder.absolutePath, quality, tell, cookies).toString()
+                    got++
+                    if (chosen != null) made += cutBest(app, JSONObject(last), chosen.toString(), shape, cuts, tell)
+                } catch (e: Exception) {
+                    if (urls.size == 1 || Jobs.why(e) == "Cancelled.") throw e
+                    failed.add(n + 1)
+                }
             }
             last
         }) { result ->
             result.onSuccess {
                 if (it.isEmpty()) {
-                    Work.message = getString(R.string.only_live)
+                    Work.message = if (failed.isEmpty()) getString(R.string.only_live) else getString(R.string.batch_failed, failed.joinToString(", "))
                     return@onSuccess
                 }
                 val got = JSONObject(it)
                 load(File(got.getString("video")), got.getString("subs"), got.getString("title"))
-                Work.message = getString(R.string.fetched_all, urls.size)
+                Work.message = if (chosen != null) getString(R.string.batch_done, got, urls.size, made) else getString(R.string.fetched_all, got)
+                if (failed.isNotEmpty()) Work.message += " " + getString(R.string.batch_failed, failed.joinToString(", "))
             }.onFailure { Work.message = Jobs.why(it) }
+        }
+    }
+
+    /** The best clips of one fetched video, saved to Movies/Clips. Returns how many. */
+    private fun cutBest(app: android.content.Context, got: JSONObject, chosen: String, shape: String, n: Int, listener: Jobs.Listener): Int {
+        val video = File(got.getString("video"))
+        val base = video.nameWithoutExtension.replace(Regex("[^\\w .()\\[\\]-]"), "_").take(60)
+        val out = File(app.cacheDir, "cut")
+        out.deleteRecursively()
+        try {
+            val made = JSONArray(Engine.get(app).callAttr("auto", video.absolutePath, got.getString("subs"), chosen, shape, out.absolutePath, n, listener).toString())
+            for (k in 0 until made.length()) Saver.save(app, File(made.getString(k)), "$base - clip ${k + 1}.mp4")
+            return made.length()
+        } finally {
+            out.deleteRecursively()
         }
     }
 

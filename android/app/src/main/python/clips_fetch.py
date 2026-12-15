@@ -2,6 +2,7 @@
 Not signed in unless the user signs in, in the app's own page, for that one fetch. Subtitles only if the creator
 uploaded them."""
 import contextlib
+import datetime
 import glob
 import hashlib
 import importlib
@@ -223,8 +224,10 @@ def listing(url, cookies=""):
     link SharedLink made. Each video's address is rebuilt from its id, never passed through."""
     if "/@" in url or "/channel/" in url or "/c/" in url or "/user/" in url:
         parts = url.split("youtube.com/", 1)[1].split("/")
-        url = "https://www.youtube.com/%s/videos" % "/".join(parts[:1] if parts[0].startswith("@") else parts[:2])
-    opts = {"extract_flat": True, "quiet": True, "cachedir": False, "playlistend": 500}
+        size = 1 if parts[0].startswith("@") else 2
+        tab = parts[size] if parts[size:size + 1] and parts[size] in ("videos", "streams", "shorts") else "videos"
+        url = "https://www.youtube.com/%s/%s" % ("/".join(parts[:size]), tab)
+    opts = {"extract_flat": True, "quiet": True, "cachedir": False, "playlistend": 2000}
     try:
         with _signed(opts, cookies) as signed, yt_dlp.YoutubeDL(signed) as ydl:
             info = ydl.extract_info(url, download=False)
@@ -235,10 +238,40 @@ def listing(url, cookies=""):
         video = (e or {}).get("id") or ""
         if re.fullmatch(r"[A-Za-z0-9_-]{11}", video):
             found.append({"url": "https://www.youtube.com/watch?v=" + video, "title": e.get("title") or video,
-                          "seconds": int(e.get("duration") or 0)})
+                          "seconds": int(e.get("duration") or 0),
+                          "live": e.get("live_status") in ("is_live", "is_upcoming")})
     if not found:
         raise core.ClipsError("No videos were found there.")
     return json.dumps(found)
+
+
+def video_day(url, cookies=""):
+    """The day one video was streamed or published, as this phone's date. Nothing is downloaded."""
+    opts = {"quiet": True, "cachedir": False, "noplaylist": True}
+    try:
+        with _signed(opts, cookies) as signed, yt_dlp.YoutubeDL(signed) as ydl:
+            info = ydl.extract_info(url, download=False, process=False)
+    except yt_dlp.utils.DownloadError as e:
+        raise _explain(e)
+    stamp, day = info.get("release_timestamp") or info.get("timestamp"), info.get("upload_date") or ""
+    if stamp:
+        return datetime.date.fromtimestamp(int(stamp))
+    if len(day) == 8 and day.isdigit():
+        return datetime.date(int(day[:4]), int(day[4:6]), int(day[6:]))
+    raise core.ClipsError("YouTube did not say the date of a video, so dates could not be used. Use numbers instead.")
+
+
+def choose(videos, first, last, start, end, newest_first, listener, cookies=""):
+    """Which videos of a listing (its JSON) were asked for by number or date; returns JSON indexes."""
+    looked = []
+
+    def day_of(video):
+        if engine.CANCEL.is_set():
+            raise core.ClipsError("Cancelled.")
+        looked.append(1)
+        listener.progress(0.0, 0.0, "Checking dates (%d looked up)" % len(looked))
+        return video_day(video["url"], cookies)
+    return json.dumps(core.choose_videos(json.loads(videos), first, last, start, end, day_of, bool(newest_first)))
 
 
 def look(url, quality, cookies=""):
@@ -293,6 +326,7 @@ def record(url, work, listener, cookies=""):
     opts = {
         "format": "bv*[height<=1080][ext=mp4]+ba[ext=m4a]/b[height<=1080]", "live_from_start": True, "noplaylist": True,
         "quiet": True, "noprogress": True, "cachedir": False,
+        "concurrent_fragment_downloads": 4,       # streams that come in pieces are fetched four at a time
         "outtmpl": os.path.join(work, "%(title).80B [%(id)s].%(ext)s"),
         "ffmpeg_location": os.environ["CLIPS_FFMPEG_DIR"], "progress_hooks": [hook],
     }

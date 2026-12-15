@@ -279,6 +279,28 @@ def child():
     check("a playlist is listed with its videos unticked", len(yw.tree.get_children()) == 2 and not yw.ticked, yw.status.get())
     yw.on_click(type("E", (), {"x": 20, "y": yw.tree.bbox("0", "#1")[1] + 5})())
     check("ticking a video counts it", yw.ticked == {0}, yw.ticked)
+    # a batch: tick by number, get them, then each one is cut on its own
+    import clips_youtube_window as ww
+    cut, real_auto, real_ask = [], ww.fx.auto_clips, ww.ask
+    ww.fx.auto_clips = lambda video, subs, out, **kw: cut.append((video, out, kw["n"], kw["reframe"])) or (["a", "b"], [])
+    ww.ask = lambda *a, **k: True
+    pump(seconds=0.2)
+    check("a list shows the number, date and cut choices", yw.batch.winfo_ismapped() and not yw.auto.get())
+    yw.first.set("1")
+    yw.last.set("2")
+    yw.pick()
+    pump(lambda: not yw.busy, 10)
+    pump(seconds=0.3)
+    check("videos 1 to 2 are ticked by number", yw.ticked == {0, 1}, (yw.ticked, yw.status.get()))
+    yw.auto.set(True)
+    yw.auto_n.set("3")
+    yw.go()
+    pump(lambda: not yw.busy, 15)
+    pump(seconds=0.3)
+    check("each fetched video is cut, with the main window's shape, into its own folder",
+          len(cut) == 2 and all(c[2] == 3 and c[3] == w.reframe.get() and os.sep + "clips" + os.sep in c[1] for c in cut)
+          and "Cut 4 clips" in yw.status.get(), (cut, yw.status.get()))
+    ww.fx.auto_clips, ww.ask = real_auto, real_ask
     yw.close()
 
     # signing in is off until a browser is chosen; a live stream is recorded until Stop

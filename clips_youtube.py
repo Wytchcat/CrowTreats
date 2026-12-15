@@ -3,6 +3,7 @@ Imported only when asked for. Not signed in unless the user picks a browser; the
 empty window (clips_signin) and yt-dlp is given that sign-in only, in a file deleted when it is done.
 No automatic subtitles, no user yt-dlp config."""
 import atexit
+import datetime
 import hashlib
 import json
 import os
@@ -21,7 +22,7 @@ import clips_signin as signin
 
 NOTE = "Only fetch videos you own or have permission to use; YouTube's terms restrict downloading otherwise."
 RELEASE = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/"
-QUALITY = {"1080p": "bv*[height<=1080]+ba/b[height<=1080]", "best": "bv*+ba/b"}
+QUALITY = {"1080p": "bv*[height<=1080]+ba/b[height<=1080]", "720p": "bv*[height<=720]+ba/b[height<=720]", "best": "bv*+ba/b"}
 _ID = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")
 BROWSERS = signin.BROWSERS
 SIGNIN_NOTE = ("Signed in: when you press Get, a separate, empty Chrome or Opera window opens for you to sign in to YouTube. "
@@ -38,7 +39,10 @@ def _stop_all():
             _stop(p)
 
 
-def parse(url):
+TABS = ("videos", "streams", "shorts")      # a channel's Videos, Live and Shorts pages
+
+
+def parse(url, tab="videos"):
     """('video', the video's address) or ('list', the playlist's or channel's address). Anything else is refused.
     A video link that also names a playlist means that one video. The address is rebuilt, never passed through."""
     text = url.strip()
@@ -66,7 +70,9 @@ def parse(url):
             return "list", "https://www.youtube.com/playlist?list=" + lid
     elif parts and (parts[0].startswith("@") or (parts[0] in ("channel", "c", "user") and len(parts) > 1)):
         name = parts[:1] if parts[0].startswith("@") else parts[:2]
-        return "list", "https://www.youtube.com/%s/videos" % urllib.parse.quote("/".join(name), safe="/@-_.%")
+        if parts[len(name):len(name) + 1] and parts[len(name)] in TABS:
+            tab = parts[len(name)]        # the link says which part of the channel
+        return "list", "https://www.youtube.com/%s/%s" % (urllib.parse.quote("/".join(name), safe="/@-_.%"), tab)
     raise bad
 
 
@@ -185,7 +191,8 @@ def listing(url, cancel=None, cookies=""):
     try:
         entries = json.loads("\n".join(out))["entries"]
         found = [{"url": parse("https://www.youtube.com/watch?v=" + e["id"])[1], "title": e.get("title") or e["id"],
-                  "seconds": e.get("duration") or 0} for e in entries]
+                  "seconds": e.get("duration") or 0, "live": e.get("live_status") in ("is_live", "is_upcoming")}
+                 for e in entries]
     except (ValueError, KeyError, TypeError):
         raise core.ClipsError("The list of videos could not be read.")
     if not found:
@@ -199,6 +206,21 @@ def live_status(url, cancel=None, cookies=""):
     out = []
     _run(["--no-playlist", "--simulate", "--print", "clips-live|%(live_status)s", "--", address], cancel, out.append, cookies)
     return next((x.split("|", 1)[1] for x in out if x.startswith("clips-live|")), "")
+
+
+def video_day(url, cancel=None, cookies=""):
+    """The day one video was streamed or published, as this computer's date. Nothing is downloaded."""
+    out = []
+    _run(["--no-playlist", "--simulate", "--print", "clips-date|%(release_timestamp,timestamp)s|%(upload_date)s",
+          "--", parse(url)[1]], cancel, out.append, cookies)
+    for line in out:
+        if line.startswith("clips-date|"):
+            stamp, day = line.split("|")[1:3]
+            if stamp.isdigit():
+                return datetime.date.fromtimestamp(int(stamp))
+            if len(day) == 8 and day.isdigit():
+                return datetime.date(int(day[:4]), int(day[4:6]), int(day[6:]))
+    raise core.ClipsError("YouTube did not say the date of a video, so dates could not be used. Use numbers instead.")
 
 
 def fetch(url, folder, quality="1080p", cancel=None, progress=None, cookies=""):
@@ -217,7 +239,7 @@ def fetch(url, folder, quality="1080p", cancel=None, progress=None, cookies=""):
         elif progress and text.startswith("clips-progress|"):
             progress(text.split("|", 1)[1].strip())
     ffmpeg_dir = os.path.dirname(fx.find_ffmpeg("ffmpeg"))
-    problems = _run(["--no-playlist", "--match-filter", "!is_live", "--newline", "--progress", "--windows-filenames", "-f", QUALITY[quality],
+    problems = _run(["--no-playlist", "--match-filter", "!is_live", "--concurrent-fragments", "4", "--newline", "--progress", "--windows-filenames", "-f", QUALITY[quality],
                      "--ffmpeg-location", ffmpeg_dir, "-P", folder, "-o", "%(title).80s [%(id)s].%(ext)s",
                      "--write-subs", "--no-write-auto-subs", "--sub-langs", "en.*,-live_chat", "--convert-subs", "srt",
                      "--progress-template", "download:clips-progress|%(progress._default_template)s",
