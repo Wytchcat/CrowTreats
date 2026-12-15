@@ -160,6 +160,7 @@ def child():
     area = cw.work_area(root)
     bottom = root.winfo_rooty() + root.winfo_height()
     check("opens inside the screen above the taskbar", area[1] <= root.winfo_rooty() and bottom <= area[3], (bottom, area))
+    check("right-click menu on text boxes", all(root.bind_class(k, "<Button-3>") for k in ("TEntry", "TSpinbox")))
     check("Cut and Cancel start disabled", w.cut_btn.instate(["disabled"]) and w.cancel_btn.instate(["disabled"]))
     w.suggest()
     check("no video: a themed box, no job", boxes[-1:] == ["Clips"] and w.worker is None, boxes)

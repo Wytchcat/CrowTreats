@@ -41,8 +41,25 @@ def dark_title(win):
                                                    ctypes.byref(on), ctypes.sizeof(on))
 
 
+def text_menu(event):
+    """Right-click in any text box: Cut, Copy, Paste, Select all, in the app's colours."""
+    w = event.widget
+    if str(w.cget("state")) == "readonly" if "state" in w.keys() else False:
+        return
+    w.focus_set()
+    m = tk.Menu(w, tearoff=0, bg=PANEL, fg=FG, activebackground=ACCENT, activeforeground=BG, bd=0, relief="flat")
+    for label, name in (("Cut", "<<Cut>>"), ("Copy", "<<Copy>>"), ("Paste", "<<Paste>>")):
+        m.add_command(label=label, command=lambda n=name: w.event_generate(n))
+    m.add_separator()
+    m.add_command(label="Select all", command=lambda: (w.select_range(0, "end"), w.icursor("end")))
+    m.tk_popup(event.x_root, event.y_root)
+    m.grab_release()
+
+
 def apply_theme(root):
     root.configure(bg=BG)
+    for kind in ("TEntry", "TSpinbox", "Entry"):
+        root.bind_class(kind, "<Button-3>", text_menu)
     root.option_add("*TCombobox*Listbox.background", FIELD)
     root.option_add("*TCombobox*Listbox.foreground", FG)
     root.option_add("*TCombobox*Listbox.selectBackground", ACCENT)
