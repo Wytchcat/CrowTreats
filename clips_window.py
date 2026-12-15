@@ -118,6 +118,9 @@ def apply_theme(root):
     s.map("Treeview.Heading", background=[("active", FIELD)])
     s.configure("Horizontal.TProgressbar", background=ACCENT)
     s.configure("Dim.TLabel", foreground=DIM)
+    s.configure("TNotebook", background=BG, borderwidth=0)
+    s.configure("TNotebook.Tab", background=PANEL, foreground=DIM, padding=(16, 6), borderwidth=0)
+    s.map("TNotebook.Tab", background=[("selected", FIELD)], foreground=[("selected", ACCENT_HI)])
     s.configure("Status.TLabel", foreground=ACCENT_HI, font=BOLD)       # what it is doing, in the orange
     s.configure("Working.TLabel", background=FIELD, foreground=FG, font=BOLD)
 
@@ -126,6 +129,7 @@ class ThemedBox(tk.Toplevel):
     """The one pop-up. Escape and X mean No; Enter presses only the default button; modal to its window."""
 
     def __init__(self, parent, title, text, buttons=("OK",), default=0):
+        parent = parent.winfo_toplevel()
         super().__init__(parent, bg=BG)
         self.answer = False
         self.title(title)
@@ -172,7 +176,7 @@ class ClipsWindow:
         self.cancel = threading.Event()
         self.worker = None
         self.review_only = False        # the list is of clips already made, not suggestions to cut
-        self.yw, self.remote = None, None       # the Get from YouTube window, and the cancel switch of a job it handed over
+        self.yw = None          # the From YouTube tab, built the first time it is opened
         self.measured = {}      # (path, size, mtime) -> measurements, so presets and weights re-score at once
         self.data = None        # (src, measurements, cues, notes, suggestions) of the list on screen
         self.ticked = set()     # ranks
@@ -183,9 +187,9 @@ class ClipsWindow:
         root.report_callback_exception = self.broke
         root.title("Clips (no AI)")
         left, top, right, bottom = work_area(root)
-        root.minsize(760, 520)
+        root.minsize(760, 560)
         # inside the screen above the taskbar, title bar included, so the bottom lines are never hidden
-        root.geometry("%dx%d+%d+%d" % (min(980, right - left), min(640, bottom - top - 40),
+        root.geometry("%dx%d+%d+%d" % (min(980, right - left), min(700, bottom - top - 40),
                                        left + max(0, (right - left - 996) // 2), top))
         apply_theme(root)
         dark_title(root)
@@ -196,8 +200,13 @@ class ClipsWindow:
 
     # ---- layout ----
     def _build(self):
-        main = ttk.Frame(self.root, padding=12)
-        main.pack(fill="both", expand=True)
+        self.book = ttk.Notebook(self.root)
+        self.book.pack(fill="both", expand=True, padx=6, pady=6)
+        main = self.maintab = ttk.Frame(self.book, padding=12)
+        self.book.add(main, text="A video on this computer")
+        self.ytab = ttk.Frame(self.book, padding=12)
+        self.book.add(self.ytab, text="From YouTube")
+        self.book.bind("<<NotebookTabChanged>>", lambda e: self.book.select() == str(self.ytab) and self.build_panel())
         main.columnconfigure(0, weight=1)
         main.rowconfigure(3, weight=1)
 
@@ -328,12 +337,17 @@ class ClipsWindow:
             self.weights[k].set("%g" % v)
 
     def youtube(self):
-        import clips_youtube_window        # only now is any network code loaded
-        if self.yw is not None and self.yw.winfo_exists():       # the same window comes back, with its list
-            self.yw.deiconify()
-            self.yw.lift()
-            return
-        self.yw = clips_youtube_window.YouTubeWindow(self.root, self.fetched, self.batch_settings, self)
+        self.build_panel()
+        self.book.select(self.ytab)
+
+    def build_panel(self):
+        if self.yw is None:
+            import clips_youtube_window        # only now is any network code loaded
+            self.yw = clips_youtube_window.YouTubePanel(self.ytab, self.fetched, self.batch_settings, self)
+            self.yw.pack(fill="both", expand=True)
+
+    def show_main_tab(self):
+        self.book.select(self.maintab)
 
     def review(self, folders):
         """List clips already made (by the Get from YouTube window) so they can be watched and chosen from here."""
@@ -357,30 +371,10 @@ class ClipsWindow:
         self.tree.selection_set(first)
         self.tree.focus(first)
         self._busy(False)
+        self.book.select(self.maintab)
         self.status.set("Made %d clip%s, listed here. Select one and press Watch to see it as it will look. "
                         "The times are where each one is in its video. They are saved in %s"
                         % (len(sug), "" if len(sug) == 1 else "s", self.saved_in))
-
-    # ---- the Get from YouTube window hands a long job to this one, so progress shows here ----
-    def remote_start(self, cancel):
-        self.remote = cancel
-        self.cancel.clear()
-        self.what, self.since = "Getting clips from YouTube", time.time()
-        self.progress.configure(value=0)
-        self.status.set("Getting clips from YouTube...")
-        self._busy(True)
-
-    def remote_step(self, text):
-        self.what = text.rstrip(". ")
-        self.status.set(text)
-
-    def remote_done(self, text, failed):
-        self.remote = None
-        self._busy(False)
-        self.progress.configure(value=0 if failed else 1)
-        self.status.set(text)
-        if failed and text != "Cancelled.":
-            tell(self.root, "Clips", text)
 
     def batch_settings(self):
         """The cutting choices on this window, for cutting a batch. ValueError when a box is not a number."""
@@ -488,8 +482,6 @@ class ClipsWindow:
     def do_cancel(self):
         self.cancel.set()
         self.status.set("Cancelling...")
-        if self.remote:
-            self.remote.set()
         # Cancel is asked of the job politely first; if it has not stopped, its programs are cut off, and after that
         # the window stops waiting for it
         self.root.after(int(FORCE_AFTER * 1000), self.force_stop)
@@ -504,18 +496,15 @@ class ClipsWindow:
     def abandon(self):
         if self.busy and self.cancel.is_set():
             log("Cancel: the job still did not answer; the window stopped waiting for it")
-            self.remote = None
             self._busy(False)
             self.status.set("Stopped. The job did not answer to Cancel, so it was cut off.")
-            if self.yw is not None and self.yw.winfo_exists():
-                self.yw.abandon()
 
     def on_close(self):
-        if self.remote:
-            if not ask(self.root, "Stop and close?", "Clips are still being fetched from YouTube. Stop and close the window?",
+        if self.yw is not None and self.yw.busy and not self.yw.recording:
+            if not ask(self.root, "Stop and close?", "Something is still being fetched from YouTube. Stop and close the window?",
                        yes="Stop and close", no="Keep working"):
                 return
-            self.remote.set()
+            self.yw.cancel.set()
             stop_programs()
         if self.worker and self.worker.is_alive():
             if not ask(self.root, "Stop and close?", "A job is still running. Stop it and close the window?",
@@ -523,7 +512,7 @@ class ClipsWindow:
                 return
             self.cancel.set()
             self.worker.join(10)
-        if any(getattr(w, "recording", None) for w in self.root.winfo_children()):
+        if self.yw is not None and self.yw.recording:
             if not ask(self.root, "Recording", "A live stream is being recorded. Close anyway? The recorded parts stay in the "
                        "downloads folder, not joined into one video.", yes="Close anyway", no="Keep recording"):
                 return

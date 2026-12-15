@@ -1,4 +1,4 @@
-"""The 'Get from YouTube' window. Opened only by its button; all network work is in clips_youtube.py."""
+"""The 'From YouTube' tab. Opened only by its button; all network work is in clips_youtube.py."""
 import os
 import queue
 import shutil
@@ -11,7 +11,7 @@ import clips_ffmpeg as fx
 import clips_signin as signin
 import clips_youtube as yt
 import clips_window as cw
-from clips_window import BG, TICK, UNTICK, ask, clock, dark_title, log, stop_programs, tell
+from clips_window import TICK, UNTICK, ask, clock, log, tell
 
 GB_PER_HOUR = {"1080p": 2, "720p": 1, "best": 6}      # rough, only for the warning before a batch
 NOT_SIGNED_IN = "Not signed in"
@@ -19,22 +19,17 @@ TAB_NAMES = {"Videos": "videos", "Live streams": "streams", "Shorts": "shorts"} 
 LOW_DISK = 10 ** 9      # a recording stops by itself before the disk is full
 
 
-class YouTubeWindow(tk.Toplevel):
+class YouTubePanel(ttk.Frame):
     def __init__(self, parent, done, settings=None, main=None):
         """done(video, subtitles or None) is called after each fetched video. settings() gives the main window's
-        cutting choices, for cutting a whole batch. main is the main window: a job that makes clips is shown there,
-        and this window steps aside while it runs."""
-        super().__init__(parent, bg=BG)
-        self.main, self.handed, self.pending_review, self.made_dirs = main, False, False, []
+        cutting choices, for cutting a whole batch. main is the main window: the clips made are listed there."""
+        super().__init__(parent)
+        self.main, self.pending_review, self.made_dirs = main, False, []
         self.done, self.q, self.cancel = done, queue.Queue(), threading.Event()
         self.settings, self.newest_first = settings, True
         self.busy, self.videos, self.ticked = False, [], set()
-        self.recording, self.closing, self.summary = None, False, None      # recording: the folder of the live stream being recorded
-        self.title("Get from YouTube")
-        self.transient(parent)
-        dark_title(self)
-        self.minsize(620, 480)
-        main = ttk.Frame(self, padding=14)
+        self.recording, self.summary = None, None      # recording: the folder of the live stream being recorded
+        main = ttk.Frame(self, padding=(2, 8, 2, 2))
         main.pack(fill="both", expand=True)
         main.columnconfigure(1, weight=1)
         main.rowconfigure(4, weight=1)
@@ -65,10 +60,11 @@ class YouTubeWindow(tk.Toplevel):
         self.sign_note = ttk.Label(main, text="", style="Dim.TLabel", wraplength=580, justify="left")
         self.sign_box.bind("<<ComboboxSelected>>", lambda e: self.signed())
         self.tree = ttk.Treeview(main, columns=("tick", "length", "title"), show="headings", height=8)
-        for col, head, width in (("tick", "Get", 44), ("length", "Length", 80), ("title", "Video", 420)):
+        for col, head, width in (("tick", "Get", 66), ("length", "Length", 80), ("title", "Video", 420)):
             self.tree.heading(col, text=head, command=self.toggle_all if col == "tick" else "")
             self.tree.column(col, width=width, stretch=col == "title", anchor="w" if col == "title" else "center")
         self.tree.grid(row=4, column=0, columnspan=3, sticky="nsew")
+        self.working = ttk.Label(main, style="Working.TLabel", justify="center", anchor="center", padding=16)
         self.batch = ttk.Frame(main, padding=(0, 6, 0, 0))      # shown with a list
         self.batch.grid(row=8, column=0, columnspan=3, sticky="ew")
         self.batch.grid_remove()
@@ -110,7 +106,6 @@ class YouTubeWindow(tk.Toplevel):
         review = ttk.Checkbutton(main, text="Show the clips in the main window afterwards, to watch and choose from",
                                  variable=self.review)
         review.grid(row=10, column=0, columnspan=3, sticky="w", pady=(2, 0))
-        self.protocol("WM_DELETE_WINDOW", self.close)
         entry.bind("<Return>", lambda e: self.go())
         entry.bind("<KeyRelease>", lambda e: e.keysym != "Return" and self.clear_list())
         entry.focus_set()
@@ -208,7 +203,6 @@ class YouTubeWindow(tk.Toplevel):
     def go(self):
         if self.busy:
             return
-        self.to_main = False
         folder, quality = self.folder.get().strip(), self.quality.get()
         if not folder:
             return tell(self, "YouTube", "Choose a folder to save into.")
@@ -217,7 +211,6 @@ class YouTubeWindow(tk.Toplevel):
             only = self.cutting(self.only_n)
             if only is None:
                 return
-            self.to_main = True
         if self.videos:
             picks = [self.videos[i] for i in sorted(self.ticked)]
             if not picks:
@@ -231,7 +224,6 @@ class YouTubeWindow(tk.Toplevel):
                 auto = self.cutting(self.auto_n)
                 if auto is None:
                     return
-                self.to_main = True
             hours = sum(v["seconds"] for v in picks) / 3600.0
             if len(picks) > 1 and not ask(self, "Get several videos",
                                           "Get %d videos, about %.1f hours in all? At %s that is roughly %.0f GB."
@@ -297,12 +289,6 @@ class YouTubeWindow(tk.Toplevel):
         self.cancel.clear()
         self.set_busy(True)
         self.status.set("Working...")
-        if self.main is not None and getattr(self, "to_main", False):
-            # clips take minutes: show them in the main window, which has the big progress notice and Cancel
-            self.handed = True
-            self.main.remote_start(self.cancel)
-            self.withdraw()
-        self.to_main = False
 
         def run():
             try:
@@ -404,16 +390,13 @@ class YouTubeWindow(tk.Toplevel):
     def force_stop(self):
         if self.busy and self.cancel.is_set():
             log("Cancel: the job did not stop, cutting off its programs")
-            stop_programs()
+            cw.stop_programs()
             self.after(int(cw.ABANDON_AFTER * 1000), self.abandon)
 
     def abandon(self):
         if self.busy and self.cancel.is_set() and not self.recording:
             log("Cancel: the job still did not answer; the window stopped waiting for it")
             self.set_busy(False)
-            if self.handed:
-                self.handed = False
-                self.main.remote_done("Stopped. The job did not answer to Cancel, so it was cut off.", True)
             self.status.set("Stopped. The job did not answer to Cancel, so it was cut off.")
 
     def set_busy(self, busy):
@@ -424,6 +407,10 @@ class YouTubeWindow(tk.Toplevel):
         self.sign_box.configure(state="disabled" if busy else "readonly")
         self.studio_btn.configure(state="disabled" if busy else "normal")
         self.pick_btn.configure(state="disabled" if busy else "normal")
+        if busy:
+            self.working.place(in_=self.tree, relx=0.5, rely=0.5, anchor="center")
+        else:
+            self.working.place_forget()
         if not busy:
             self.recording = None
             self.cancel_btn.configure(text="Cancel")
@@ -434,8 +421,6 @@ class YouTubeWindow(tk.Toplevel):
             what, value = self.q.get()
             if what == "step":
                 self.status.set(value)
-                if self.handed:
-                    self.main.remote_step(value)
             elif what == "one":
                 self.done(*value)
             elif what == "batch":
@@ -455,14 +440,11 @@ class YouTubeWindow(tk.Toplevel):
             else:
                 self.set_busy(False)
                 self.finished(what, value)
-                if self.handed:
-                    self.handed = False
-                    self.main.remote_done(self.status.get(), what == "error")
                 if self.pending_review:
                     self.pending_review = False
                     self.main.review(self.made_dirs)
-                if self.closing:
-                    return self.destroy()
+        if self.busy:
+            self.working.configure(text=self.status.get() + "\n\nCancel stops it.")
         if self.recording:
             try:
                 mb = yt.size_of(self.recording) // 1000000
@@ -525,15 +507,12 @@ class YouTubeWindow(tk.Toplevel):
             if failed:
                 text += " These did not work: number %s. See the log." % ", ".join(map(str, failed))
             self.status.set(text)
+            if clips is None and count == 1 and self.main is not None:
+                self.main.show_main_tab()       # one video fetched: on to choosing its clips
 
-    def close(self):
-        if self.recording:      # stop, keep what is recorded, then close
-            if ask(self, "Recording", "Stop recording, keep what is recorded, and close this window?", yes="Stop", no="Keep recording"):
-                self.closing = True
-                self.cancel.set()
-            return
-        if self.busy:
-            if not ask(self, "Still working", "Stop the download and close this window?", yes="Stop", no="Keep going"):
-                return
-            self.cancel.set()
-        self.destroy()
+    def reset(self):
+        """Back to an empty panel (nothing running)."""
+        if not self.busy:
+            self.link.set("")
+            self.clear_list()
+            self.status.set("Paste a video, playlist or channel link, then press Get.")
