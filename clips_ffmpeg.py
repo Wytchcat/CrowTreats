@@ -29,20 +29,35 @@ def find_ffmpeg(name="ffmpeg"):
     return p
 
 
+_live = set()       # the ffmpeg programs running now, so Cancel can always cut them off
+
+
+def kill_all():
+    for p in list(_live):
+        try:
+            p.kill()
+        except OSError:
+            pass
+
+
 def _run(cmd, cancel=None, cwd=None):
     if cancel is not None and cancel.is_set():
         raise core.ClipsError("Cancelled.")
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                          encoding="utf-8", errors="replace", creationflags=CREATE_NO_WINDOW, cwd=cwd)
+    _live.add(p)
     out = err = None
-    while True:
-        try:
-            out, err = p.communicate(timeout=0.5)
-            break
-        except subprocess.TimeoutExpired:
-            if cancel is not None and cancel.is_set():
-                p.kill(); p.communicate()
-                raise core.ClipsError("Cancelled.")
+    try:
+        while True:
+            try:
+                out, err = p.communicate(timeout=0.5)
+                break
+            except subprocess.TimeoutExpired:
+                if cancel is not None and cancel.is_set():
+                    p.kill(); p.communicate()
+                    raise core.ClipsError("Cancelled.")
+    finally:
+        _live.discard(p)
     return p.returncode, out, err
 
 

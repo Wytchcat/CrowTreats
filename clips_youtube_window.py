@@ -10,7 +10,8 @@ import clips_core as core
 import clips_ffmpeg as fx
 import clips_signin as signin
 import clips_youtube as yt
-from clips_window import BG, TICK, UNTICK, ask, clock, dark_title, log, tell
+import clips_window as cw
+from clips_window import BG, TICK, UNTICK, ask, clock, dark_title, log, stop_programs, tell
 
 GB_PER_HOUR = {"1080p": 2, "720p": 1, "best": 6}      # rough, only for the warning before a batch
 NOT_SIGNED_IN = "Not signed in"
@@ -89,7 +90,7 @@ class YouTubeWindow(tk.Toplevel):
         foot.grid(row=5, column=0, columnspan=3, sticky="ew")
         self.get_btn = ttk.Button(foot, text="Get", style="Accent.TButton", command=self.go)
         self.get_btn.pack(side="left")
-        self.cancel_btn = ttk.Button(foot, text="Cancel", command=self.cancel.set, state="disabled")
+        self.cancel_btn = ttk.Button(foot, text="Cancel", command=self.cancel_now, state="disabled")
         self.cancel_btn.pack(side="left", padx=8)
         self.sofar_btn = ttk.Button(foot, text="Use what's recorded so far", command=self.so_far)
         ttk.Label(foot, text="Quality").pack(side="left", padx=(12, 6))
@@ -97,7 +98,7 @@ class YouTubeWindow(tk.Toplevel):
         self.update_btn = ttk.Button(foot, text="Update yt-dlp", command=lambda: self.start(self.update_job))
         self.update_btn.pack(side="right")
         self.status = tk.StringVar(self, "Paste a video, playlist or channel link, then press Get.")
-        ttk.Label(main, textvariable=self.status, style="Dim.TLabel", wraplength=580, justify="left").grid(
+        ttk.Label(main, textvariable=self.status, style="Status.TLabel", wraplength=580, justify="left").grid(
             row=6, column=0, columnspan=3, sticky="w", pady=(6, 0))
         just = ttk.Frame(main, padding=(0, 6, 0, 0))
         just.grid(row=9, column=0, columnspan=3, sticky="w")
@@ -394,6 +395,26 @@ class YouTubeWindow(tk.Toplevel):
 
     def update_job(self):
         return yt.update()
+
+    def cancel_now(self):
+        """Cancel, and if the job does not stop, cut off its programs, and then stop waiting for it."""
+        self.cancel.set()
+        self.after(int(cw.FORCE_AFTER * 1000), self.force_stop)
+
+    def force_stop(self):
+        if self.busy and self.cancel.is_set():
+            log("Cancel: the job did not stop, cutting off its programs")
+            stop_programs()
+            self.after(int(cw.ABANDON_AFTER * 1000), self.abandon)
+
+    def abandon(self):
+        if self.busy and self.cancel.is_set() and not self.recording:
+            log("Cancel: the job still did not answer; the window stopped waiting for it")
+            self.set_busy(False)
+            if self.handed:
+                self.handed = False
+                self.main.remote_done("Stopped. The job did not answer to Cancel, so it was cut off.", True)
+            self.status.set("Stopped. The job did not answer to Cancel, so it was cut off.")
 
     def set_busy(self, busy):
         self.busy = busy
