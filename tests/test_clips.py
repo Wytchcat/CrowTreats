@@ -583,6 +583,21 @@ class SignInTest(unittest.TestCase):
         self.assertEqual(len(seen["profiles"]), 1)
         self.assertFalse(os.path.exists(seen["profiles"][0]))
 
+    def test_a_video_downloaded_in_studio_is_saved_and_the_window_leaves_nothing(self):
+        import clips_signin as si
+        if not si.find("chrome"):
+            self.skipTest("Chrome not installed")
+        out = tempfile.mkdtemp(prefix="studio-test-")
+        open(os.path.join(out, "v.mp4"), "w").close()      # an older file of the same name is left alone
+        page = ("data:text/html,<a id=a download=v.mp4 href=data:application/octet-stream,abc>x</a>"
+                "<script>setTimeout(function(){a.click()},1500)</script>")
+        got = si.studio("chrome", out, page=page, extra=["--headless=new"], wait=30)
+        self.assertEqual(os.path.basename(got), "v (2).mp4")
+        with open(got, "rb") as f:
+            self.assertEqual(f.read(), b"abc")
+        self.assertEqual(sorted(os.listdir(out)), ["v (2).mp4", "v.mp4"])
+        self.assertEqual(glob.glob(os.path.join(tempfile.gettempdir(), si.PROFILE + "*")), [])
+
     def test_cancel_closes_the_window(self):
         import threading
         import clips_signin as si

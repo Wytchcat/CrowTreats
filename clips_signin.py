@@ -1,7 +1,7 @@
 """Signing in to YouTube in a browser window of this app's own, for one fetch.
 
 Chrome or Opera is started with a new, empty profile, so your everyday browser and its sign-ins are never opened or
-read. Once you have signed in there, the YouTube cookies are taken over that window's own debugging connection (this
+read. It is also used for YouTube Studio's own download of your videos. Once you have signed in there, the YouTube cookies are taken over that window's own debugging connection (this
 computer only), the window is closed and the profile is deleted. The cookies stay in memory; a cookie file exists only
 while yt-dlp runs.
 """
@@ -23,6 +23,7 @@ import clips_ffmpeg as fx
 BROWSERS = {"chrome": "Google Chrome", "opera": "Opera"}
 PAGE = ("https://accounts.google.com/ServiceLogin?service=youtube&continue="
         "https%3A%2F%2Fwww.youtube.com%2F")
+STUDIO = "https://studio.youtube.com/"
 PROFILE = "clips-signin-"
 CLOSED = "The sign-in window was closed before you signed in."
 
@@ -172,8 +173,10 @@ def forget_old(temp=None):
         shutil.rmtree(folder, ignore_errors=True)
 
 
-def sign_in(browser, cancel=None, page=PAGE, extra=(), ready=None, wait=900):
-    """Open the window, wait for the sign-in, and return it as cookies.txt text. extra and ready are for tests."""
+@contextlib.contextmanager
+def window(browser, page, cancel=None, extra=()):
+    """The app's own browser window with an empty profile. Yields its DevTools connection; on the way out the window is
+    closed and the profile, with any sign-in in it, deleted."""
     if browser not in BROWSERS:
         raise core.ClipsError("Unknown browser: %s" % browser)
     name, program = BROWSERS[browser], find(browser)
@@ -196,27 +199,9 @@ def sign_in(browser, cancel=None, page=PAGE, extra=(), ready=None, wait=900):
                 tools = DevTools(port, _browser_path(port))
             except (OSError, ValueError, KeyError, IndexError):
                 if time.time() - start > 45:
-                    raise core.ClipsError("%s did not open a sign-in window this app can use." % name)
+                    raise core.ClipsError("%s did not open a window this app can use." % name)
                 time.sleep(0.25)
-        if ready:
-            ready(tools)
-        start, empty = time.time(), 0
-        while time.time() - start < wait:
-            if cancel is not None and cancel.is_set():
-                raise core.ClipsError("Cancelled.")
-            try:
-                cookies = tools.call("Storage.getCookies").get("cookies", [])
-                if signed_in(cookies):
-                    time.sleep(2)      # let the rest of the sign-in arrive
-                    return netscape(tools.call("Storage.getCookies").get("cookies", []))
-                pages = [t for t in tools.call("Target.getTargets").get("targetInfos", []) if t.get("type") == "page"]
-            except (OSError, ValueError):
-                raise core.ClipsError(CLOSED)
-            empty = 0 if pages else empty + 1
-            if empty >= 3:
-                raise core.ClipsError(CLOSED)
-            time.sleep(1)
-        raise core.ClipsError("No sign-in happened in %d minutes, so the window was closed." % (wait // 60))
+        yield tools
     finally:
         if tools:
             with contextlib.suppress(OSError, ValueError):
@@ -227,6 +212,83 @@ def sign_in(browser, cancel=None, page=PAGE, extra=(), ready=None, wait=900):
         except subprocess.TimeoutExpired:
             subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True, creationflags=fx.CREATE_NO_WINDOW)
         _remove(profile)
+
+
+def _closed(tools, seen):
+    """True once the window has had no page for three looks in a row. seen is a one-item counter."""
+    pages = [t for t in tools.call("Target.getTargets").get("targetInfos", []) if t.get("type") == "page"]
+    seen[0] = 0 if pages else seen[0] + 1
+    return seen[0] >= 3
+
+
+def sign_in(browser, cancel=None, page=PAGE, extra=(), ready=None, wait=900):
+    """Open the window, wait for the sign-in, and return it as cookies.txt text. extra and ready are for tests."""
+    with window(browser, page, cancel, extra) as tools:
+        if ready:
+            ready(tools)
+        start, empty = time.time(), [0]
+        while time.time() - start < wait:
+            if cancel is not None and cancel.is_set():
+                raise core.ClipsError("Cancelled.")
+            try:
+                cookies = tools.call("Storage.getCookies").get("cookies", [])
+                if signed_in(cookies):
+                    time.sleep(2)      # let the rest of the sign-in arrive
+                    return netscape(tools.call("Storage.getCookies").get("cookies", []))
+                if _closed(tools, empty):
+                    raise core.ClipsError(CLOSED)
+            except (OSError, ValueError):
+                raise core.ClipsError(CLOSED)
+            time.sleep(1)
+        raise core.ClipsError("No sign-in happened in %d minutes, so the window was closed." % (wait // 60))
+
+
+VIDEO = (".mp4", ".mov", ".mkv", ".webm")      # a browser names a half-done download something else
+
+
+def _free_name(folder, name):
+    stem, ext = os.path.splitext(name)
+    path, n = os.path.join(folder, name), 1
+    while os.path.exists(path):
+        n += 1
+        path = os.path.join(folder, "%s (%d)%s" % (stem, n, ext))
+    return path
+
+
+def studio(browser, folder, cancel=None, page=STUDIO, extra=(), ready=None, wait=3600):
+    """YouTube Studio in the app's own window. The first video downloaded there is saved in folder, the window closes,
+    and its path is returned. This is YouTube's own download of your own video; yt-dlp is not used."""
+    os.makedirs(folder, exist_ok=True)
+    staging = tempfile.mkdtemp(prefix=".studio-", dir=folder)
+    try:
+        with window(browser, "about:blank", cancel, extra) as tools:
+            tools.call("Browser.setDownloadBehavior", behavior="allow", downloadPath=os.path.abspath(staging))
+            tools.call("Target.createTarget", url=page)
+            for t in tools.call("Target.getTargets").get("targetInfos", []):
+                if t.get("type") == "page" and t.get("url") == "about:blank":
+                    tools.call("Target.closeTarget", targetId=t["targetId"])
+            if ready:
+                ready(tools)
+            start, empty, gone = time.time(), [0], False
+            while True:
+                if cancel is not None and cancel.is_set():
+                    raise core.ClipsError("Cancelled.")
+                files = os.listdir(staging)
+                done = sorted(f for f in files if f.lower().endswith(VIDEO))
+                if done:
+                    path = _free_name(folder, done[0])
+                    os.replace(os.path.join(staging, done[0]), path)
+                    return path
+                if gone or (not files and time.time() - start > wait):
+                    raise core.ClipsError("The Studio window was closed before a video was downloaded."
+                                          if gone else "Nothing was downloaded, so the Studio window was closed.")
+                try:
+                    gone = _closed(tools, empty)
+                except (OSError, ValueError):
+                    gone = True
+                time.sleep(1)
+    finally:
+        _remove(staging)
 
 
 @contextlib.contextmanager

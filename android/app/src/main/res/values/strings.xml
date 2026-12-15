@@ -84,4 +84,8 @@
     <string name="sign_in_note">Sign in to YouTube. This page closes by itself, and the sign-in is deleted after this fetch. YouTube may restrict an account that downloads with other programs, so fetch only your own videos.</string>
     <string name="sign_in_first">Not signed in, so nothing was fetched.</string>
     <string name="sign_in_one">While signed in, fetch one video at a time, so your account is not flagged.</string>
+    <string name="studio">My videos in YouTube Studio</string>
+    <string name="studio_note">Choose Content, then a video\'s three dots and Download. YouTube decides the quality (often 720p). The page closes by itself and your sign-in is deleted.</string>
+    <string name="studio_none">Nothing was downloaded from YouTube Studio.</string>
+    <string name="studio_getting">Downloading your video…</string>
 </resources>

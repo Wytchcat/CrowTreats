@@ -82,6 +82,21 @@ def signed():
     return "%s %s %s" % (seen[0][1], os.path.exists(seen[0][0]), seen[1][0])
 
 
+def studio():
+    """Only a secure YouTube or Google address is given the sign-in, redirects included."""
+    f = fetcher()
+    out = []
+    for url in ("https://www.youtube.com/download_my_video?v=x", "https://r1.googlevideo.com/x",
+                "http://www.youtube.com/x", "https://youtube.com.evil.example/x", "https://evilgoogle.com/x",
+                "https://google.com@evil.example/x", "file:///x"):
+        try:
+            f._from_google(url)
+            out.append("yes")
+        except Exception:
+            out.append("no")
+    return " ".join(out)
+
+
 def recording():
     """A made-up live stream that writes its picture and sound apart, as YouTube's does, until it is stopped."""
     import clips_ffmpeg as fx

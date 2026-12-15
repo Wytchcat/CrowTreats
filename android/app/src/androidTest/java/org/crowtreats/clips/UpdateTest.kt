@@ -31,6 +31,10 @@ class UpdateTest {
         assertEquals("T (recorded 1).mp4||3|True|True", check().callAttr("recording").toString())
     }
 
+    @Test fun aStudioDownloadGoesOnlyToGoogle() {
+        assertEquals("yes yes no no no no no", check().callAttr("studio").toString())
+    }
+
     @Test fun theSignInFileLastsOneRun() {
         assertEquals("made up False None", check().callAttr("signed").toString())
     }

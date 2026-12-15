@@ -49,6 +49,8 @@ class YouTubeWindow(tk.Toplevel):
         self.sign = tk.StringVar(self, NOT_SIGNED_IN)
         self.sign_box = ttk.Combobox(who, textvariable=self.sign, values=[NOT_SIGNED_IN] + list(yt.BROWSERS.values()), state="readonly", width=18)
         self.sign_box.pack(side="left")
+        self.studio_btn = ttk.Button(who, text="My videos in YouTube Studio...", command=self.studio)
+        self.studio_btn.pack(side="right")
         self.sign_note = ttk.Label(main, text="", style="Dim.TLabel", wraplength=580, justify="left")
         self.sign_box.bind("<<ComboboxSelected>>", lambda e: self.signed())
         self.tree = ttk.Treeview(main, columns=("tick", "length", "title"), show="headings", height=8)
@@ -97,6 +99,28 @@ class YouTubeWindow(tk.Toplevel):
         finally:
             if not keep:
                 self.cookies = None
+
+    def studio(self):
+        """No link needed: sign in to YouTube Studio and download a video there."""
+        if self.busy:
+            return
+        folder = self.folder.get().strip()
+        if not folder:
+            return tell(self, "YouTube", "Choose a folder to save into.")
+        browser = self.browser() or next((b for b in signin.BROWSERS if signin.find(b)), "chrome")
+        if not ask(self, "My videos in YouTube Studio",
+                   "A separate %s window opens. Sign in, choose Content on the left, then a video's three dots and "
+                   "Download. The window closes by itself and the video is filled in here. YouTube decides the quality "
+                   "of this download (often 720p)." % signin.BROWSERS[browser], yes="Open"):
+            return
+        self.start(self.studio_job, browser, folder)
+
+    def studio_job(self, browser, folder):
+        self.q.put(("step", "Waiting for you to download a video in the %s window." % signin.BROWSERS[browser]))
+        video = signin.studio(browser, folder, self.cancel)
+        log("from Studio: " + video)
+        self.q.put(("one", (video, None)))
+        return 1, folder, []
 
     def browser(self):
         return next((k for k, v in yt.BROWSERS.items() if v == self.sign.get()), "")
@@ -231,6 +255,7 @@ class YouTubeWindow(tk.Toplevel):
         self.update_btn.configure(state="disabled" if busy else "normal")
         self.cancel_btn.configure(state="normal" if busy else "disabled")
         self.sign_box.configure(state="disabled" if busy else "readonly")
+        self.studio_btn.configure(state="disabled" if busy else "normal")
         if not busy:
             self.recording = None
             self.cancel_btn.configure(text="Cancel")

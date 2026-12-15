@@ -62,6 +62,12 @@
             android:text="@string/sign_in" />
 
         <Button
+            android:id="@+id/studio"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/studio" />
+
+        <Button
             android:id="@+id/pick"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
