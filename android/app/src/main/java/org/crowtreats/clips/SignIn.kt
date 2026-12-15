@@ -4,6 +4,18 @@ package org.crowtreats.clips
 object SignIn {
     private var held: String? = null
 
+    /** A video YouTube Studio offered for download, with what is needed to take it. */
+    class Offer(val url: String, val cookie: String, val agent: String, val name: String)
+
+    private var offered: Offer? = null
+
+    fun offer(o: Offer) {
+        offered = o
+    }
+
+    /** Hands the offer over once, then forgets it. */
+    fun takeOffer(): Offer? = offered.also { offered = null }
+
     fun put(cookies: String) {
         held = cookies
     }

@@ -13,6 +13,7 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.parse
 import urllib.request
 import zipfile
 import zipimport
@@ -157,6 +158,64 @@ def _explain(e):
         return core.ClipsError("YouTube wants a sign-in for this, or the account signed in may not watch it. Tick "
                                "Sign in to YouTube and try again.")
     return core.ClipsError("YouTube did not give the video: %s" % str(e).replace("ERROR: ", "")[-300:])
+
+
+GOOGLE = ("youtube.com", "google.com", "googlevideo.com", "googleusercontent.com")
+
+
+def _from_google(url):
+    """The address, if it is a secure one of YouTube's or Google's; a signed-in request goes nowhere else."""
+    parts = urllib.parse.urlsplit(url)
+    host = (parts.hostname or "").lower()
+    if parts.scheme != "https" or not any(host == d or host.endswith("." + d) for d in GOOGLE):
+        raise core.ClipsError("That download is not from YouTube, so it was not taken.")
+    return url
+
+
+class _Redirects(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        _from_google(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def studio_download(url, cookie, agent, name, folder, listener):
+    """The file YouTube Studio offered in the app's page (the owner's own video). Returns the saved path."""
+    name = re.sub(r"[^\w .()\[\]-]", "_", name).strip(" .")[-80:] or "video"
+    stem, ext = os.path.splitext(name)
+    if ext.lower() not in (".mp4", ".mov", ".mkv", ".webm"):
+        stem, ext = name, ".mp4"
+    os.makedirs(folder, exist_ok=True)
+    path, n = os.path.join(folder, stem + ext), 1
+    while os.path.exists(path):
+        n += 1
+        path = os.path.join(folder, "%s (%d)%s" % (stem, n, ext))
+    request = urllib.request.Request(_from_google(url), headers={"Cookie": cookie, "User-Agent": agent})
+    part = path + ".part"
+    try:
+        with urllib.request.build_opener(_Redirects).open(request, timeout=60) as r, open(part, "wb") as f:
+            if "text/html" in r.headers.get("Content-Type", ""):
+                raise core.ClipsError("YouTube sent a web page, not the video. Try the download again.")
+            total, done = int(r.headers.get("Content-Length") or 0), 0
+            while True:
+                data = r.read(262144)
+                if not data:
+                    break
+                if engine.CANCEL.is_set():
+                    raise core.ClipsError("Cancelled.")
+                if shutil.disk_usage(folder).free < LOW_DISK:
+                    raise core.ClipsError("The phone is nearly full, so the download was stopped.")
+                f.write(data)
+                done += len(data)
+                listener.progress(float(done), float(total), "Downloading: %d MB" % (done // 1000000))
+        if not done or (total and done < total):
+            raise core.ClipsError("The download ended early. Try again.")
+        os.replace(part, path)
+    except OSError as e:
+        raise core.ClipsError("The download failed: %s" % e)
+    finally:
+        if os.path.exists(part):
+            os.remove(part)
+    return path
 
 
 def listing(url, cookies=""):

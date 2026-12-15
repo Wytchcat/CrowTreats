@@ -13,3 +13,4 @@
 - 2026-12-14 14:40 Parity part 3: a stream that is live now can be recorded from its start (Stop, or use what's recorded so far; stops itself when the phone is nearly full). Virtual phone 9 of 9 with a made-up stream; no real live stream tried. Still missing: sign-in.
 - 2026-12-14 15:15 Parity part 4: sign-in page inside the app, used for one fetch and wiped. Virtual phone 10 of 10; Google's sign-in page loads there; no real sign-in tried.
 - 2026-12-14 15:50 Release APK (arm64, debug-signed, not debuggable) published with the ffmpeg sources. This PC's folder names are scrubbed from ffmpeg (ffmpeg/scrub.py). Release build suggested and cut on the virtual phone (x86_64); the arm64 build has not run on a phone.
+- 2026-12-14 16:25 'My videos in YouTube Studio': no link needed; the Studio download is caught and opened (PC: own Chrome/Opera window; phone: in-app page). Virtual phone 11 of 11. Never tried with a real account.

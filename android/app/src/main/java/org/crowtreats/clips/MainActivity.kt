@@ -59,6 +59,13 @@ class MainActivity : AppCompatActivity() {
             draw()
         }
     }
+    private val inStudio = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        val offer = SignIn.takeOffer()
+        if (offer == null) {
+            Work.message = getString(R.string.studio_none)
+            draw()
+        } else fromStudio(offer)
+    }
     private val askNotify = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -69,6 +76,7 @@ class MainActivity : AppCompatActivity() {
         button(R.id.fetch) { fetch() }
         button(R.id.pick) { pickVideo.launch("video/*") }
         button(R.id.fetched) { fetched() }
+        button(R.id.studio) { inStudio.launch(Intent(this, SignInActivity::class.java).putExtra(SignInActivity.STUDIO, true)) }
         button(R.id.stopRecording) { Recorder.stop() }
         button(R.id.soFar) { useSoFar() }
         button(R.id.suggest) { suggest() }
@@ -265,6 +273,17 @@ class MainActivity : AppCompatActivity() {
                 load(File(got.getString("video")), got.getString("subs"), got.getString("title"))
                 Work.message = getString(R.string.fetched_all, urls.size)
             }.onFailure { Work.message = Jobs.why(it) }
+        }
+    }
+
+    /** No link needed: the video the owner downloaded in YouTube Studio. */
+    private fun fromStudio(offer: SignIn.Offer) {
+        val app = applicationContext
+        val folder = downloads()
+        Jobs.run(app, getString(R.string.studio_getting), { listener ->
+            fetcher(app).callAttr("studio_download", offer.url, offer.cookie, offer.agent, offer.name, folder.absolutePath, listener).toString()
+        }) { result ->
+            result.onSuccess { load(File(it), "", File(it).nameWithoutExtension) }.onFailure { Work.message = Jobs.why(it) }
         }
     }
 
@@ -533,7 +552,7 @@ class MainActivity : AppCompatActivity() {
         show(R.id.cancel, busy)
         show(R.id.recording, Recorder.running)
         text(R.id.recordingStatus, getString(if (Recorder.stopping) R.string.saving_recording else R.string.recording_live, Recorder.bytes / 1_000_000))
-        for (id in listOf(R.id.fetch, R.id.pick, R.id.fetched, R.id.update, R.id.signIn)) findViewById<View>(id).isEnabled = !busy
+        for (id in listOf(R.id.fetch, R.id.pick, R.id.fetched, R.id.update, R.id.signIn, R.id.studio)) findViewById<View>(id).isEnabled = !busy
         if (Recorder.running) findViewById<View>(R.id.update).isEnabled = false
         text(R.id.videoName, Work.title)
         show(R.id.videoName, Work.title.isNotEmpty())

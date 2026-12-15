@@ -20,6 +20,48 @@ Cuts a long local video into short vertical (9:16) clips. No AI model. The clip 
 It has been tried on a virtual phone only, not yet on a real one. The app includes ffmpeg (LGPL); its source code is
 attached to the same release, and `android/ffmpeg/build.sh` is how it is built.
 
+To update, download the newest APK and install it over the old one. To remove it, long-press its icon and choose
+**Uninstall**.
+
+## Using it on an Android phone
+
+### 1. Get a video
+
+Use any one of these:
+- **A video already on the phone:** tap **Choose a video on this phone**.
+- **A YouTube link:** in the YouTube app tap **Share** and pick **Clips (no AI)**, or paste the link into the box.
+  Choose the quality, then tap **Fetch**. The app says how long and how big it is before downloading.
+- **A playlist or channel link:** tap **Fetch**, tick the videos you want, and confirm.
+- **Your own videos, no link needed:** tap **My videos in YouTube Studio**. Sign in, choose **Content**, then a video's
+  three dots and **Download**. The video opens in the app. This is YouTube's own download, so YouTube decides the
+  quality (often 720p).
+- **A private, members-only or age-restricted video:** tick **Sign in to YouTube for this fetch** before tapping
+  **Fetch**, and sign in on the page that opens.
+- **A video you fetched before:** tap **Fetched videos**.
+
+A stream that is **live now** is recorded from its start when you tap **Fetch**. **Use what's recorded so far** lets
+you cut clips while it goes on; **Stop recording** ends it and keeps it.
+
+### 2. Make clips
+
+1. Tap **Suggest clips**. A long video takes a while; you can leave the app and it keeps working.
+2. Tap **Watch** to preview one. The best five are already ticked; change the ticks as you like.
+3. Choose the shape: whole picture with blurred sides, cut to the middle, or two people one above the other.
+4. Tap **Cut ticked**. The clips are saved in **Movies/Clips** on the phone, each with a **Share** button.
+
+**Options** holds the kind of video, clip lengths, how many suggestions, the weights, and optional subtitle, hint and
+chat files. Captions appear only when there is a subtitle track or file.
+
+### About signing in
+
+The sign-in page is inside the app. The app uses it for that one download, then deletes it. Google may refuse to sign
+you in inside an app; if it does, choose a video already on the phone instead. YouTube may restrict an account that
+downloads with other programs, so fetch only your own videos, one at a time.
+
+### If YouTube fetching stops working
+
+Tap **Update yt-dlp**. YouTube changes often, and that is the part that fetches from it.
+
 ## Install (Windows, the easy way)
 
 1. **[Download ClipsSetup.exe](https://github.com/Wytchcat/CrowTreats/releases/latest/download/ClipsSetup.exe)**. No
@@ -79,6 +121,10 @@ opened or read. The app never sees your password. It takes the sign-in (*cookies
 signed in) from that window, sends it only to YouTube, and deletes it and the profile when the fetch ends. So you sign
 in again for each fetch; a playlist's one sign-in covers reading the list and getting the videos you tick.
 
+**Your own videos without a link:** press **My videos in YouTube Studio...**. A separate Chrome or Opera window opens;
+sign in, choose **Content**, then a video's three dots and **Download**. The window closes by itself and the video is
+filled in. This is YouTube's own download, so YouTube decides the quality (often 720p).
+
 Know the risk: YouTube can restrict or ban an account that downloads with other programs. Use it for your own videos,
 gently. Google may refuse to sign you in inside this window. If you are the video's owner, YouTube Studio's own
 Download avoids all of this.
@@ -86,7 +132,7 @@ Download avoids all of this.
 ffmpeg (with ffprobe) must be on the PATH, or set the environment variable `CLIPS_FFMPEG_DIR` to the folder holding both.
 
 Captions come only from an existing subtitle track or `--subs`; with none, no captions are made.
-Tests: `python tests/test_clips.py` (35; the real-ffmpeg ones skip if ffmpeg is missing) and
+Tests: `python tests/test_clips.py` (the real-ffmpeg ones skip if ffmpeg is missing) and
 `python tests/test_window.py` (Windows only; runs on a hidden desktop, so nothing shows on screen).
 Not yet built: sound-repeat matching.
 

@@ -6,11 +6,13 @@ import android.os.Handler
 import android.os.Looper
 import android.view.WindowManager
 import android.webkit.CookieManager
+import android.webkit.URLUtil
 import android.webkit.WebResourceRequest
 import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
+import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 
 /**
@@ -27,10 +29,28 @@ class SignInActivity : AppCompatActivity() {
                 handler.postDelayed(this, 1000)
                 return
             }
+            if (studio) {
+                openStudio()
+                return
+            }
             SignIn.put(cookies)
             setResult(RESULT_OK)
             finish()
         }
+    }
+
+    private val studio by lazy { intent.getBooleanExtra(STUDIO, false) }
+
+    /** Signed in: on to Studio, asked for as a desktop would, which is the page that has the Download choice. */
+    private fun openStudio() {
+        val s = page.settings
+        s.userAgentString = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36"
+        s.useWideViewPort = true
+        s.loadWithOverviewMode = true
+        s.builtInZoomControls = true
+        s.displayZoomControls = false
+        findViewById<TextView>(R.id.signInNote).setText(R.string.studio_note)
+        page.loadUrl("https://studio.youtube.com/")
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -49,6 +69,13 @@ class SignInActivity : AppCompatActivity() {
             // only secure web pages: no other apps, files or plain http
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = request.url.scheme != "https"
         }
+        if (studio) page.setDownloadListener { url, agent, disposition, mime, _ ->
+            val cookie = CookieManager.getInstance().getCookie(url).orEmpty()
+            SignIn.offer(SignIn.Offer(url, cookie, agent, URLUtil.guessFileName(url, disposition, mime)))
+            setResult(RESULT_OK)
+            finish()
+        }
+        SignIn.takeOffer()
         wipe { page.loadUrl(PAGE) }
         handler.postDelayed(look, 1000)
     }
@@ -71,6 +98,7 @@ class SignInActivity : AppCompatActivity() {
     }
 
     companion object {
+        const val STUDIO = "studio"
         const val PAGE = "https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fwww.youtube.com%2F"
     }
 }
