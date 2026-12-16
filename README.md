@@ -162,7 +162,7 @@ YouTube Studio. YouTube allows this app 100 uploads a day, and a channel may hav
 4. Under [Clients](https://console.cloud.google.com/auth/clients), create a **Desktop app** client and download its
    JSON file.
 
-The first **Upload** asks for that file, then opens Google's sign-in page in Chrome or Opera. Google warns that the app
+The button **Connect YouTube for uploads...** on the From YouTube tab (or the first **Upload**) asks for that file, then opens Google's sign-in page in Chrome or Opera. Google warns that the app
 is not verified, because it is your own project: choose **Advanced**, then continue. The app asks only for permission
 to upload, never sees your password, and keeps the sign-in encrypted for your Windows account
 (`%APPDATA%\ClipsNoAI\youtube.dat`; delete it to disconnect).

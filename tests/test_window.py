@@ -550,6 +550,20 @@ def child():
     yw.go()
     pump(lambda: yw.use_btn.winfo_ismapped(), 10)
     pump(seconds=0.5)
+    import clips_upload as cu0
+    real_c = (cu0.kept, cu0.connect, cu0.keep, w.ask_client)
+    got0 = {}
+    cu0.kept = lambda *a: dict(got0) or None
+    cu0.connect = lambda client, cancel=None, **kw: dict(client, refresh_token="R")
+    cu0.keep = lambda data, *a: got0.update(data)
+    w.ask_client = lambda: {"client_id": "i", "client_secret": "s"}
+    yw.link_label()
+    check("the upload connection shows as not connected", "Connect YouTube" in yw.link_btn.cget("text"), yw.link_btn.cget("text"))
+    yw.link_btn.invoke()
+    pump(lambda: "connected" in yw.link_btn.cget("text"), 10)
+    check("it can be connected while choosing, and the button says so",
+          got0.get("refresh_token") == "R" and "connected" in yw.link_btn.cget("text") and yw.linking is None, (got0, yw.link_btn.cget("text")))
+    cu0.kept, cu0.connect, cu0.keep, w.ask_client = real_c
     check("after signing in, nothing moves on until the channel is picked",
           yw.use_btn.winfo_ismapped() and yw.busy and not yw.recording and "channel" in yw.status.get(), yw.status.get())
     yw.use_btn.invoke()
