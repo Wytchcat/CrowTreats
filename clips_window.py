@@ -132,6 +132,7 @@ class ThemedBox(tk.Toplevel):
         parent = parent.winfo_toplevel()
         super().__init__(parent, bg=BG)
         self.answer = False
+        self.withdraw()                  # placed before it is shown, so it never jumps
         self.title(title)
         self.transient(parent)
         dark_title(self)
@@ -148,7 +149,18 @@ class ThemedBox(tk.Toplevel):
         self.protocol("WM_DELETE_WINDOW", self.close)
         self.bind("<Escape>", lambda e: self.close())
         self.bind("<Return>", lambda e: self.buttons[default].invoke())
+        self.centre(parent)
+        self.deiconify()
         self.buttons[default].focus_set()
+
+    def centre(self, parent):
+        self.update_idletasks()
+        w, h = max(340, self.winfo_reqwidth()), max(140, self.winfo_reqheight())
+        x = parent.winfo_rootx() + (parent.winfo_width() - w) // 2
+        y = parent.winfo_rooty() + (parent.winfo_height() - h) // 2
+        x = max(0, min(x, self.winfo_screenwidth() - w))
+        y = max(0, min(y, self.winfo_screenheight() - h - 60))
+        self.geometry("+%d+%d" % (x, y))
 
     def close(self, yes=False):
         self.answer = yes
@@ -189,7 +201,7 @@ class ClipsWindow:
         left, top, right, bottom = work_area(root)
         root.minsize(760, 560)
         # inside the screen above the taskbar, title bar included, so the bottom lines are never hidden
-        root.geometry("%dx%d+%d+%d" % (min(980, right - left), min(780, bottom - top - 40),
+        root.geometry("%dx%d+%d+%d" % (min(980, right - left), min(640, bottom - top - 40),
                                        left + max(0, (right - left - 996) // 2), top))
         apply_theme(root)
         dark_title(root)
@@ -201,8 +213,7 @@ class ClipsWindow:
     # ---- layout ----
     def _build_settings(self):
         """How clips are chosen and shaped. Above the tabs, because both a video file and a YouTube link use them."""
-        shared = ttk.Frame(self.root, padding=(18, 10, 18, 2))
-        shared.pack(fill="x")
+        shared = self.shared = ttk.Frame(self.root, padding=(18, 0, 18, 2))     # shown by More options
         opts = ttk.Frame(shared)
         opts.pack(fill="x")
         self.preset = tk.StringVar(self.root, core.DEFAULT_PRESET)
@@ -220,7 +231,6 @@ class ClipsWindow:
         ttk.Combobox(opts, textvariable=self.reframe, values=["blur", "crop", "stack"], state="readonly", width=6).pack(
             side="left", padx=(0, 14))
         ttk.Checkbutton(opts, text="Spread over the video", variable=self.spread).pack(side="left")
-        ttk.Button(opts, text="Check for updates", command=self.check_updates).pack(side="right")
 
         wf = ttk.Frame(shared, padding=(0, 6, 0, 0))
         wf.pack(fill="x")
@@ -235,6 +245,12 @@ class ClipsWindow:
         self.use_preset()
 
     def _build(self):
+        self.more = False
+        top = ttk.Frame(self.root, padding=(8, 8, 8, 0))
+        top.pack(fill="x")
+        self.more_btn = ttk.Button(top, text="More options", command=lambda: self.set_more(not self.more))
+        self.more_btn.pack(side="right")
+        ttk.Button(top, text="Check for updates", command=self.check_updates).pack(side="right", padx=8)
         self._build_settings()
         self.book = ttk.Notebook(self.root)
         self.book.pack(fill="both", expand=True, padx=6, pady=6)
@@ -249,7 +265,7 @@ class ClipsWindow:
         files = ttk.Frame(main)
         files.grid(row=0, column=0, sticky="ew")
         files.columnconfigure(1, weight=1)
-        self.paths = {}
+        self.paths, self.extras = {}, []     # extras: grid widgets that More options shows
         rows = [("video", "Video", [("Video", "*.mp4 *.mkv *.mov *.avi *.webm *.ts *.flv *.m4v"), ("All files", "*.*")]),
                 ("subs", "Subtitles (optional)", [("Subtitles", "*.srt *.vtt"), ("All files", "*.*")]),
                 ("hints", "Hint file (optional)", [("Text", "*.txt"), ("All files", "*.*")]),
@@ -257,11 +273,17 @@ class ClipsWindow:
                 ("out", "Save clips in", None)]
         for r, (key, label, types) in enumerate(rows):
             var = self.paths[key] = tk.StringVar(self.root)
-            ttk.Label(files, text=label).grid(row=r, column=0, sticky="w", padx=(0, 8), pady=2)
-            ttk.Entry(files, textvariable=var).grid(row=r, column=1, sticky="ew", pady=2)
-            ttk.Button(files, text="Choose...", command=lambda k=key, t=types: self.choose(k, t)).grid(
-                row=r, column=2, padx=(8, 0), pady=2)
-        ttk.Button(files, text="About", command=self.about).grid(row=len(rows) - 1, column=3, sticky="ew", padx=(8, 0), pady=2)
+            name = ttk.Label(files, text=label)
+            name.grid(row=r, column=0, sticky="w", padx=(0, 8), pady=2)
+            entry = ttk.Entry(files, textvariable=var)
+            entry.grid(row=r, column=1, sticky="ew", pady=2)
+            pick = ttk.Button(files, text="Choose...", command=lambda k=key, t=types: self.choose(k, t))
+            pick.grid(row=r, column=2, padx=(8, 0), pady=2)
+            if key != "video":
+                self.extras += [name, entry, pick]
+        about = ttk.Button(files, text="About", command=self.about)
+        about.grid(row=len(rows) - 1, column=3, sticky="ew", padx=(8, 0), pady=2)
+        self.extras.append(about)
 
         table = ttk.Frame(main)
         table.grid(row=3, column=0, sticky="nsew")
@@ -295,9 +317,10 @@ class ClipsWindow:
         self.watch_btn.pack(side="left", padx=(20, 0))
         self.folder_btn = ttk.Button(foot, text="Open folder", command=self.open_folder)
         self.folder_btn.pack(side="left", padx=8)
-        ttk.Label(foot, text="Suggestions").pack(side="left", padx=(20, 6))
-        ttk.Spinbox(foot, textvariable=self.count, from_=1, to=600, width=5).pack(side="left")
-        ttk.Checkbutton(foot, text="Replace old clips", variable=self.overwrite).pack(side="left", padx=14)
+        extra = self.foot_extra = ttk.Frame(foot)          # shown by More options
+        ttk.Label(extra, text="Suggestions").pack(side="left", padx=(12, 6))
+        ttk.Spinbox(extra, textvariable=self.count, from_=1, to=600, width=5).pack(side="left")
+        ttk.Checkbutton(extra, text="Replace old clips", variable=self.overwrite).pack(side="left", padx=14)
 
         self.progress = ttk.Progressbar(main, mode="determinate", maximum=1)
         self.progress.grid(row=5, column=0, sticky="ew", pady=(8, 4))
@@ -305,6 +328,28 @@ class ClipsWindow:
         line = ttk.Label(main, textvariable=self.status, style="Status.TLabel", justify="left")
         line.grid(row=6, column=0, sticky="ew")
         line.bind("<Configure>", lambda e: line.configure(wraplength=e.width))
+        self.set_more(False)
+
+    def set_more(self, more):
+        """The simple view has only what is needed to get clips; More options shows the rest."""
+        self.more = more
+        self.more_btn.configure(text="Fewer options" if more else "More options")
+        for widget in self.extras:
+            widget.grid() if more else widget.grid_remove()
+        self.tree.configure(displaycolumns="#all" if more else ("tick", "n", "start", "end", "why"))
+        if more:
+            self.shared.pack(fill="x", before=self.book)
+            self.foot_extra.pack(side="left")
+        else:
+            self.shared.pack_forget()
+            self.foot_extra.pack_forget()
+        if self.yw is not None:
+            self.yw.set_more(more)
+        if more:                         # taller if the extra rows need it, but never past the taskbar
+            self.root.update_idletasks()
+            need, (_, top, _, bottom) = self.root.winfo_reqheight(), work_area(self.root)
+            if need > self.root.winfo_height() > 1:
+                self.root.geometry("%dx%d" % (self.root.winfo_width(), min(need, bottom - top - 40)))
 
     # ---- inputs ----
     def choose(self, key, types):
@@ -349,6 +394,7 @@ class ClipsWindow:
             import clips_youtube_window        # only now is any network code loaded
             self.yw = clips_youtube_window.YouTubePanel(self.ytab, self.fetched, self.batch_settings, self)
             self.yw.pack(fill="both", expand=True)
+            self.yw.set_more(self.more)
 
     def show_main_tab(self):
         self.book.select(self.maintab)

@@ -133,6 +133,20 @@ class DevTools:
         self.sock.close()
 
 
+def _centred(width=1000, height=760):
+    """Switches that open the sign-in window in the middle of the screen, not in its top left corner."""
+    if os.name != "nt":
+        return []
+    import ctypes
+    r = (ctypes.c_long * 4)()                   # the screen without the taskbar
+    if not ctypes.windll.user32.SystemParametersInfoW(0x30, 0, r, 0):
+        return []
+    left, top, right, bottom = r
+    width, height = min(width, right - left), min(height, bottom - top)
+    return ["--window-size=%d,%d" % (width, height),
+            "--window-position=%d,%d" % (left + (right - left - width) // 2, top + (bottom - top - height) // 2)]
+
+
 def _free_port():
     s = socket.socket()
     s.bind(("127.0.0.1", 0))
@@ -187,7 +201,7 @@ def window(browser, page, cancel=None, extra=()):
     port = _free_port()        # a chosen port: with port 0 the browser marks itself as automated
     proc = subprocess.Popen([program, "--user-data-dir=" + profile, "--remote-debugging-port=%d" % port, "--no-first-run",
                              "--no-default-browser-check", "--disable-background-mode", "--disable-sync"]
-                            + list(extra) + ["--new-window", page],
+                            + _centred() + list(extra) + ["--new-window", page],
                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     tools = None
     try:

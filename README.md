@@ -85,6 +85,9 @@ Tap **Update yt-dlp**. YouTube changes often, and that is the part that fetches 
    saved in a `clips` folder beside the video, and the folder opens when they are done.
 8. To remove it: Windows Settings, Apps, **Clips (no AI)**, Uninstall.
 
+The window starts with only what is needed. **More options** (top right) shows the rest: preset, clip lengths, shape,
+weights, subtitle and hint files, where to save, download quality and **Update yt-dlp**.
+
 Only fetch videos you own or have permission to use. A 2-hour 4K video takes about 25 minutes to measure and about
 20 minutes to cut 20 clips on an ordinary laptop.
 
