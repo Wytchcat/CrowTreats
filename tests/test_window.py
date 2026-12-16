@@ -275,12 +275,17 @@ def child():
 
     # Check for updates, with stand-ins: nothing goes to the network
     import clips_update as up
-    real = (up.installed, up.newest, up.download, up.run_setup, cw.ask, cw.tell, w.leave)
+    real = (up.installed, up.newest, up.download, up.run_setup, cw.ask, cw.tell, w.leave, up.newest_files, up.base, up.apply, up.restart)
     said, ran, left, answer = [], [], [], [False]
     up.installed = lambda *a: "2026.01.01.0000"
     cw.ask = lambda parent, title, text, **k: (said.append(text), answer[0])[1]
     cw.tell = lambda parent, title, text: said.append(text)
-    up.download = lambda sha, report=None, cancel=None: (report(1, 2, "Downloading"), "C:\\x\\ClipsSetup.exe")[1]
+    up.download = lambda sha, report=None, cancel=None, name="": (report(1, 2, "Downloading"), "C:\\x\\" + name)[1]
+    up.base = lambda *a: "0" * 16
+    up.newest_files = lambda: ("2026.02.01.0000", "b" * 64, "1" * 16)      # Python or ffmpeg changed: setup is needed
+    applied = []
+    up.apply = lambda path: applied.append(path)
+    up.restart = lambda: applied.append("restart")
     up.run_setup = lambda path: ran.append(path)
     w.leave = lambda: left.append(1)
 
@@ -298,7 +303,12 @@ def child():
     answer[0] = True
     update()
     check("Yes downloads it, opens setup and closes the app", ran == ["C:\\x\\ClipsSetup.exe"] and left == [1], (ran, left))
-    up.installed, up.newest, up.download, up.run_setup, cw.ask, cw.tell, w.leave = real
+    del ran[:], left[:]
+    up.newest_files = lambda: ("2026.02.01.0000", "b" * 64, "0" * 16)
+    update()
+    check("when only the app changed, its files are put in place and it restarts, with no setup window",
+          applied == ["C:\\x\\ClipsUpdate.zip", "restart"] and not ran and left == [1] and "starts again" in said[0], (applied, ran, said))
+    up.installed, up.newest, up.download, up.run_setup, cw.ask, cw.tell, w.leave, up.newest_files, up.base, up.apply, up.restart = real
 
     # the From YouTube tab, with a stand-in for yt-dlp: nothing goes to the network
     import test_clips

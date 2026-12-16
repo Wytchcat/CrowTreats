@@ -9,6 +9,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.IO.Compression;
+using System.Linq;
 using System.Net;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -34,6 +35,14 @@ static class Setup
     // Deno (MIT) runs the small scripts YouTube needs for some formats; yt-dlp is pointed at it
     static string denoUrl = "https://github.com/denoland/deno/releases/download/v2.9.9/deno-x86_64-pc-windows-msvc.zip";
     const string DenoSha = "efdeb5d780faba02b4af2dddaaae6b360c188f97f0e43774df56e0240b7aeade";
+    // what those two zips unpack to: a copy already installed and unchanged is kept, not downloaded again
+    static readonly string[,] FfFiles = {
+        { @"ffmpeg\bin\ffmpeg.exe", "3256173f3f8bffd7df12227c68adf68025edb1832273a9530688a7bb1ed8edec" },
+        { @"ffmpeg\bin\ffprobe.exe", "f0d36ecbbdd3bcfac3efa078c96c7271c2e68b3810595552ac3b7f17e9a65c52" },
+        { @"ffmpeg\bin\ffplay.exe", "befbbd00a25965365f7fb3eed6ad5aa5f805eb70fabc567883a006de3b26c06f" } };
+    static readonly string[,] DenoFiles = {
+        { @"deno\deno.exe", "0c4af03c7512cd49fb3133539a75d4df13359ea4dc60fbf0029c8303ec061b88" } };
+    static readonly string[] FfNotes = { @"LICENSES\FFmpeg-GPL-3.0.txt", @"LICENSES\FFmpeg-build-readme.txt" };
     static volatile bool cancelled;
     static bool busy;
 
@@ -80,7 +89,7 @@ static class Setup
     {
         bool had = Installed();
         Form f = NewForm(Name + " setup", 560, 300);
-        Label text = Lbl(f, had ? "Clips (no AI) is already installed here. Installing again replaces its files; your clips and downloads are never touched. ffmpeg and Deno are downloaded again (about 160 MB), so the internet is needed."
+        Label text = Lbl(f, had ? "Clips (no AI) is already installed here. Installing again replaces its files; your clips and downloads are never touched. ffmpeg and Deno are kept, and downloaded only if they are missing or have changed."
             : "Cut a long video into short vertical clips. No AI. It installs for you only, in the folder below, with its own Python and yt-dlp. "
             + "Setup also downloads ffmpeg (GPL v3 licence) and Deno (MIT licence), free, about 160 MB, from their makers: internet needed this once.", 20, 18, 505, 78);
         Lbl(f, "Install in", 20, 100, 200, 20).ForeColor = Dim;
@@ -215,18 +224,32 @@ static class Setup
         bool first = !Installed();
         if (Directory.Exists(dir) && !File.Exists(Sub(dir, "install.log")) && Directory.GetFileSystemEntries(dir).Length > 0)
             throw new Exception("That folder already has other files in it. Choose an empty or new folder.");
-        // both downloads first, so a failed one changes nothing
-        string ffZip = Fetch(progress, "ffmpeg", ffUrl, FfSha), denoZip = null;
+        // any download comes first, so a failed one changes nothing
+        string ffZip = null, denoZip = null;
         try
         {
-            denoZip = Fetch(progress, "Deno", denoUrl, DenoSha);
+            if (!Have(FfFiles) || !File.Exists(Sub(dir, FfNotes[0]))) ffZip = Fetch(progress, "ffmpeg", ffUrl, FfSha);
+            if (!Have(DenoFiles)) denoZip = Fetch(progress, "Deno", denoUrl, DenoSha);
             return Unpack(progress, first, ffZip, denoZip);
         }
         finally
         {
-            try { File.Delete(ffZip); } catch (Exception) { }
+            try { if (ffZip != null) File.Delete(ffZip); } catch (Exception) { }
             try { if (denoZip != null) File.Delete(denoZip); } catch (Exception) { }
         }
+    }
+
+    static bool Have(string[,] files)
+    {
+        for (int i = 0; i < files.GetLength(0); i++)
+        {
+            string f = Sub(dir, files[i, 0]);
+            if (!File.Exists(f)) return false;
+            using (FileStream s = File.OpenRead(f))
+            using (SHA256 h = SHA256.Create())
+                if (BitConverter.ToString(h.ComputeHash(s)).Replace("-", "").ToLowerInvariant() != files[i, 1]) return false;
+        }
+        return true;
     }
 
     static string Fetch(Progress progress, string name, string url, string sha)
@@ -279,8 +302,15 @@ static class Setup
 
     static int Unpack(Progress progress, bool first, string ffZip, string denoZip)
     {
-        if (!first) RemoveFiles();      // an older copy of this app: its own files only
-        List<string> made = new List<string>();
+        List<string> keep = new List<string>();
+        if (ffZip == null)
+        {
+            for (int i = 0; i < FfFiles.GetLength(0); i++) keep.Add(Sub(dir, FfFiles[i, 0]));
+            foreach (string note in FfNotes) if (File.Exists(Sub(dir, note))) keep.Add(Sub(dir, note));
+        }
+        if (denoZip == null) for (int i = 0; i < DenoFiles.GetLength(0); i++) keep.Add(Sub(dir, DenoFiles[i, 0]));
+        if (!first) RemoveFiles(keep);      // an older copy of this app: its own files only
+        List<string> made = new List<string>(keep);
         try
         {
             using (Stream res = Assembly.GetExecutingAssembly().GetManifestResourceStream("payload"))
@@ -299,6 +329,7 @@ static class Setup
                     if (progress != null && n % 20 == 0) progress(n, total, "Copying files...");
                 }
             }
+            if (ffZip != null)
             using (ZipArchive ff = ZipFile.OpenRead(ffZip))
             {
                 string[,] take = { { "bin/ffmpeg.exe", @"ffmpeg\bin\ffmpeg.exe" }, { "bin/ffprobe.exe", @"ffmpeg\bin\ffprobe.exe" },
@@ -313,6 +344,7 @@ static class Setup
                     ff.GetEntry(FfTop + take[i, 0]).ExtractToFile(target, true);
                 }
             }
+            if (denoZip != null)
             using (ZipArchive dz = ZipFile.OpenRead(denoZip))
             {
                 if (progress != null) progress(0, 1, "Unpacking Deno...");
@@ -392,7 +424,7 @@ static class Setup
         dir = Path.GetFullPath(dir);
         if (!File.Exists(Sub(dir, "install.log"))) throw new Exception("Clips (no AI) is not installed in " + dir + ".");
         if (!silent && !Ask("Remove " + Name, "Remove Clips (no AI) from this computer?\r\n\r\nYour clips and downloaded videos are not touched.", "Remove", "Keep it")) return 0;
-        RemoveFiles();
+        RemoveFiles(new List<string>());
         try { File.Delete(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "clips-window.log")); } catch (Exception) { }
         // this running file cannot delete itself: a hidden helper waits for it to end, then removes it and the folder
         ProcessStartInfo p = new ProcessStartInfo("cmd.exe", "/c ping -n 3 127.0.0.1 >nul & del /f /q \"" + Sub(dir, "uninstall.exe") + "\" & rmdir /s /q \"" + dir + "\"");
@@ -403,7 +435,7 @@ static class Setup
     }
 
     // Deletes only what this install wrote (its install.log), the shortcuts, and the uninstall entry.
-    static void RemoveFiles()
+    static void RemoveFiles(List<string> keep)
     {
         string log = Sub(dir, "install.log");
         if (File.Exists(log))
@@ -414,7 +446,7 @@ static class Setup
                 if (f.Length == 0 || f.EndsWith("uninstall.exe", StringComparison.OrdinalIgnoreCase)) continue;
                 bool shortcut = f.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase);
                 if (!shortcut && !f.StartsWith(dir + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) continue;
-                if (!File.Exists(f)) continue;
+                if (!File.Exists(f) || keep.Contains(f, StringComparer.OrdinalIgnoreCase)) continue;
                 try { File.Delete(f); } catch (Exception) { if (!shortcut) throw new Exception("A file is in use: " + f); }
             }
             try { File.Delete(log); } catch (Exception) { }
