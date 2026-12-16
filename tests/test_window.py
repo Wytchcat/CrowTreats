@@ -164,8 +164,17 @@ def child():
     check("From YouTube is the first tab and the one that opens",
           w.book.tabs()[0] == str(w.ytab) and w.book.select() == str(w.ytab) and w.yw is not None and w.yw.winfo_ismapped(),
           (w.book.tabs(), w.book.select()))
+    def tab_sizes():          # (width, height) of each tab's clickable area
+        at = [(x, y, w.book.index("@%d,%d" % (x, y))) for y in range(0, 60, 3) for x in range(0, 700, 4)
+              if w.book.identify(x, y)]
+        return [(len({x for x, y, i in at if i == n}), len({y for x, y, i in at if i == n})) for n in (0, 1)]
+    first = tab_sizes()
     w.book.select(w.maintab)
     pump(seconds=0.3)
+    other = tab_sizes()
+    check("both tabs are one size whichever is showing", max(x for x, _ in first + other) - min(x for x, _ in first + other) <= 1
+          and len({y for _, y in first + other}) == 1 and first[0][0] > 25,
+          (first, other))
     shown = lambda: [bool(x.winfo_ismapped()) for x in [w.shared, w.foot_extra] + w.extras]
     check("the window starts with everything showing", all(shown()) and w.more_btn.cget("text") == "Fewer options", shown())
     w.more_btn.invoke()
