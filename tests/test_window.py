@@ -161,6 +161,11 @@ def child():
     root.report_callback_exception = lambda *a: errors.append(a[1])
     pump()
     idle = lambda: w.worker is not None and not w.worker.is_alive() and w.q.empty() and not w.busy
+    check("From YouTube is the first tab and the one that opens",
+          w.book.tabs()[0] == str(w.ytab) and w.book.select() == str(w.ytab) and w.yw is not None and w.yw.winfo_ismapped(),
+          (w.book.tabs(), w.book.select()))
+    w.book.select(w.maintab)
+    pump(seconds=0.3)
     shown = lambda: [bool(x.winfo_ismapped()) for x in [w.shared, w.foot_extra] + w.extras]
     check("the window starts with everything showing", all(shown()) and w.more_btn.cget("text") == "Fewer options", shown())
     w.more_btn.invoke()
@@ -287,7 +292,6 @@ def child():
     up.installed, up.newest, up.download, up.run_setup, cw.ask, cw.tell, w.leave = real
 
     # the From YouTube tab, with a stand-in for yt-dlp: nothing goes to the network
-    check("no network code is loaded until the button is used", "clips_youtube" not in sys.modules)
     import test_clips
     fake = os.path.join(d, "fake_ytdlp.py")
     with open(fake, "w", encoding="utf-8") as f:

@@ -80,7 +80,7 @@ Tap **Update yt-dlp**. YouTube changes often, and that is the part that fetches 
 4. Open **Clips (no AI)** from the desktop icon or the Start menu.
 5. To update later, press **Check for updates** (top right). If a newer version is on the release page, it downloads
    it, checks it against its published checksum, closes Clips and opens setup, where you press **Reinstall**.
-6. Open the **From YouTube** tab and paste a video link, or choose a video file already on the PC.
+6. Clips opens on the **From YouTube** tab: paste a video link there. For a video already on the PC, use the **A video on this computer** tab.
 7. Press **Suggest clips**, press **Watch** to preview, tick the clips you want, then press **Cut ticked**. The clips are
    saved in a `clips` folder beside the video, and the folder opens when they are done.
 8. To remove it: Windows Settings, Apps, **Clips (no AI)**, Uninstall.
