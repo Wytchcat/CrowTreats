@@ -233,7 +233,7 @@ def main():
         check("the setup program ends normally", hd.finished(pi) == 0)
         want = ["app/clips_core.py", "app/Clips.pyw", "ffmpeg/bin/ffmpeg.exe", "ffmpeg/bin/ffprobe.exe", "yt-dlp/yt-dlp",
                 "runtime/pythonw.exe", "runtime/python312._pth", "LICENSES/FFmpeg-GPL-3.0.txt", "LICENSES/SOURCES.txt", "LICENSES/SOURCE-OFFER.txt",
-                "LICENSES/Python-LICENSE.txt", "LICENSES/yt-dlp-Unlicense.txt", "LICENSES/Deno-MIT.txt", "deno/deno.exe", "ABOUT.txt", "app/version.txt", "app/clips_update.py", "uninstall.exe", "install.log"]
+                "LICENSES/Python-LICENSE.txt", "LICENSES/yt-dlp-Unlicense.txt", "LICENSES/Deno-MIT.txt", "deno/deno.exe", "ABOUT.txt", "app/version.txt", "app/base.txt", "app/clips_update.py", "uninstall.exe", "install.log"]
         have = [f.replace("\\", "/") for f in files(inst)]
         check("every part and licence is installed", [x for x in want if x not in have] == [], [x for x in want if x not in have])
         check("a Start menu entry and a desktop icon (first install)",
@@ -244,9 +244,23 @@ def main():
         os.remove(os.path.join(desk, "Clips (no AI).lnk"))
         check("reinstalling works silently", subprocess.run([exe, "/S"] + sw.split(), creationflags=0x08000000, timeout=300).returncode == 0)
         check("and puts no desktop icon back", not os.path.exists(os.path.join(desk, "Clips (no AI).lnk")))
-        r = subprocess.run('"%s" /S %s /ffurl=http://127.0.0.1:1/x.zip' % (exe, base), creationflags=0x08000000, timeout=120)
-        check("an offline reinstall fails and keeps the working install",
-              r.returncode != 0 and os.path.isfile(os.path.join(inst, "ffmpeg", "bin", "ffmpeg.exe")) and os.path.isfile(os.path.join(inst, "app", "Clips.pyw")) and reg_has(KEY))
+        offline = '"%s" /S /D="%s" /desk="%s" /menu="%s" /key=%s /ffurl=http://127.0.0.1:1/x.zip /denourl=http://127.0.0.1:1/y.zip' % (
+            exe, inst, desk, menu, KEY)
+        ffmpeg, deno = os.path.join(inst, "ffmpeg", "bin", "ffmpeg.exe"), os.path.join(inst, "deno", "deno.exe")
+        kept = [os.path.getmtime(ffmpeg), os.path.getmtime(deno)]
+        r = subprocess.run(offline, creationflags=0x08000000, timeout=120)
+        check("reinstalling keeps ffmpeg and Deno and downloads nothing",
+              r.returncode == 0 and [os.path.getmtime(ffmpeg), os.path.getmtime(deno)] == kept and reg_has(KEY), r.returncode)
+        with open(os.path.join(inst, "install.log"), encoding="utf-8-sig") as f:
+            logged = f.read().lower()
+        check("the kept files are still on the list uninstall removes", ffmpeg.lower() in logged and deno.lower() in logged)
+        with open(ffmpeg, "ab") as f:
+            f.write(b"changed")
+        r = subprocess.run(offline, creationflags=0x08000000, timeout=120)
+        check("a changed ffmpeg is fetched again, and offline that fails and keeps the install",
+              r.returncode != 0 and os.path.isfile(ffmpeg) and os.path.isfile(os.path.join(inst, "app", "Clips.pyw")) and reg_has(KEY), r.returncode)
+        r = subprocess.run([exe, "/S"] + sw.split(), creationflags=0x08000000, timeout=300)
+        check("online it is put right", r.returncode == 0 and os.path.getmtime(ffmpeg) is not None, r.returncode)
 
         # 3. the installed app opens (with a PATH that has no ffmpeg and no other Python in it)
         os.environ["PATH"] = os.path.join(os.environ["WINDIR"], "System32")

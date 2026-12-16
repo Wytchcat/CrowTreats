@@ -509,35 +509,48 @@ class ClipsWindow:
         self.status.set("Checking for updates...")
 
         def check_job(have):
-            return (have,) + clips_update.newest()
+            new, sha = clips_update.newest()
+            try:
+                small = clips_update.newest_files()
+            except core.ClipsError:
+                small = None
+            if small and small[2] == clips_update.base():       # the app's own files are all that changed
+                return have, small[0], small[1], False
+            return have, new, sha, True
         self._start(check_job, have)
 
-    def offer_update(self, have, new, sha):
+    def offer_update(self, have, new, sha, full):
         import clips_update
         if new <= have:
             self.status.set("Clips is up to date.")
             tell(self.root, "Check for updates", "Clips is up to date (version %s)." % have)
             return
-        if not ask(self.root, "Update Clips", "A newer Clips is ready (version %s, yours is %s).\n\nUpdate downloads it, closes "
-                   "Clips and opens setup. Press Reinstall there. Setup also downloads ffmpeg and Deno again, about 160 MB."
-                   % (new, have), yes="Update", no="Not now"):
+        how = ("This one needs the setup program: Update downloads it, closes Clips and opens setup. Press Reinstall there."
+               if full else "Update downloads only what is new, then Clips starts again by itself.")
+        if not ask(self.root, "Update Clips", "A newer Clips is ready (version %s, yours is %s).\n\n%s" % (new, have, how),
+                   yes="Update", no="Not now"):
             self.status.set("Not updated.")
             return
 
         def get_job(sha):
-            return clips_update.download(sha, lambda *a: self.q.put(("step", a)), self.cancel)
+            return clips_update.download(sha, lambda *a: self.q.put(("step", a)), self.cancel,
+                                         name="ClipsSetup.exe" if full else "ClipsUpdate.zip")
         self.status.set("Downloading the update...")
         self._start(get_job, sha)
 
     def install_update(self, path):
         import clips_update
         try:
-            clips_update.run_setup(path)
-        except OSError as e:
-            self.status.set("Setup could not be opened.")
-            tell(self.root, "Clips", "Setup could not be opened: %s" % e)
+            if path.endswith(".zip"):
+                clips_update.apply(path)
+                clips_update.restart()
+            else:
+                clips_update.run_setup(path)     # setup replaces the files, so this window has to be gone
+        except (OSError, core.ClipsError) as e:
+            self.status.set("Not updated.")
+            tell(self.root, "Clips", "The update did not work: %s" % e)
             return
-        self.leave()                     # setup replaces the files, so this window has to be gone
+        self.leave()
 
     def leave(self):
         self.stop_watching()

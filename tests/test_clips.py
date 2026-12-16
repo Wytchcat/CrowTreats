@@ -1,4 +1,5 @@
 import glob, hashlib, os, shutil, socket, subprocess, sys, tempfile, unittest
+import zipfile
 from unittest import mock
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import hashlib
@@ -761,6 +762,58 @@ class UpdateTest(unittest.TestCase):
             self.assertEqual(f.read(), exe)
         clips_update.remove(path)
         self.assertFalse(os.path.exists(path))
+
+    def install(self):
+        root = tempfile.mkdtemp(prefix="clips_inst_")
+        app = os.path.join(root, "app")
+        os.makedirs(app)
+        for name, text in (("a.py", "old a"), ("version.txt", "2026.01.01.0000")):
+            with open(os.path.join(app, name), "w") as f:
+                f.write(text)
+        with open(os.path.join(root, "install.log"), "w") as f:
+            f.write(os.path.join(app, "a.py") + "\n")
+        return root, app
+
+    def package(self, names):
+        path = os.path.join(tempfile.mkdtemp(prefix="clips_pack_"), "ClipsUpdate.zip")
+        with zipfile.ZipFile(path, "w") as z:
+            for n, text in names.items():
+                z.writestr(n, text)
+        return path
+
+    def read(self, *p):
+        with open(os.path.join(*p)) as f:
+            return f.read()
+
+    def test_apply_replaces_only_the_apps_files(self):
+        root, app = self.install()
+        path = self.package({"app/a.py": "new a", "app/new.py": "n", "app/version.txt": "2026.02.01.0000", "ABOUT.txt": "about"})
+        clips_update.apply(path, app)
+        self.assertEqual((self.read(app, "a.py"), self.read(app, "new.py"), self.read(app, "version.txt")),
+                         ("new a", "n", "2026.02.01.0000"))
+        self.assertIn(os.path.join(app, "new.py"), self.read(root, "install.log"))
+        self.assertEqual(sorted(os.listdir(root)), ["ABOUT.txt", "app", "install.log"])
+        self.assertFalse(os.path.exists(path))
+        shutil.rmtree(root)
+
+    def test_apply_changes_nothing_when_it_cannot_finish(self):
+        root, app = self.install()
+        for names in ({"app/a.py": "new a", "ffmpeg/bin/ffmpeg.exe": "x"}, {"app/a.py": "new a", "app/../../out.txt": "x"}):
+            with self.assertRaises(core.ClipsError):
+                clips_update.apply(self.package(names), app)
+            self.assertEqual(self.read(app, "a.py"), "old a")
+        real = os.replace
+
+        def stuck(src, dst):
+            if dst.endswith("version.txt") and not os.path.basename(src).startswith("old"):      # putting the old one back works
+                raise OSError("in use")
+            real(src, dst)
+        with mock.patch("os.replace", stuck), self.assertRaises(core.ClipsError):
+            clips_update.apply(self.package({"app/a.py": "new a", "app/new.py": "n", "app/version.txt": "9"}), app)
+        self.assertEqual(self.read(app, "a.py"), "old a")
+        self.assertEqual(sorted(os.listdir(app)), ["a.py", "version.txt"])
+        self.assertEqual(sorted(os.listdir(root)), ["app", "install.log"])
+        shutil.rmtree(root)
 
     def test_refuses(self):
         for note in (b"", b"<html>not found</html>", b"2026.12.16.1300 abc", b"tomorrow " + b"a" * 64):

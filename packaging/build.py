@@ -10,6 +10,7 @@ import compileall
 import glob
 import hashlib
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -150,6 +151,7 @@ def stage(root, ytdlp, ytdlp_source_sha, version):
     write(os.path.join(root, "LICENSES", "SOURCE-OFFER.txt"), OFFER.replace("%YTSHA%", ytdlp_source_sha))
     write(os.path.join(root, "ABOUT.txt"), ABOUT)
     write(os.path.join(root, "app", "version.txt"), version)
+    write(os.path.join(root, "app", "base.txt"), base_of())
     put(os.path.join(TOOL, "README.md"), os.path.join(root, "README.md"))
     # compiled once, never checked against the source, so the installed copy never writes or recompiles
     for d in (os.path.join(root, "runtime", "Lib"), os.path.join(root, "app")):
@@ -163,6 +165,31 @@ def zip_up(root, out):
             for f in sorted(files):
                 full = os.path.join(base, f)
                 z.write(full, os.path.relpath(full, root).replace(os.sep, "/"))
+
+
+def base_of():
+    """What an update cannot replace (Python, ffmpeg, Deno). It changes only when the full setup file is needed."""
+    with open(os.path.join(HERE, "setup.cs"), encoding="utf-8") as f:
+        pins = re.findall(r'const string (?:Ff|Deno)Sha = "([0-9a-f]{64})"', f.read())
+    assert len(pins) == 2
+    return hashlib.sha256(repr((sys.version_info[:3], RUNTIME, DLLS, pins)).encode()).hexdigest()[:16]
+
+
+def write_update(root, out, version, base):
+    """ClipsUpdate.zip (the app's own files) and ClipsUpdate.txt, which go on the release beside the setup file."""
+    folder = os.path.dirname(os.path.abspath(out))
+    packed = os.path.join(folder, "ClipsUpdate.zip")
+    with zipfile.ZipFile(packed, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+        for top in ("app", "LICENSES", "README.md", "ABOUT.txt"):
+            full = os.path.join(root, top)
+            found = [full] if os.path.isfile(full) else [os.path.join(b, f) for b, _, fs in os.walk(full) for f in sorted(fs)]
+            for f in found:
+                z.write(f, os.path.relpath(f, root).replace(os.sep, "/"))
+    with open(packed, "rb") as f:
+        digest = hashlib.sha256(f.read()).hexdigest()
+    with open(os.path.join(folder, "ClipsUpdate.txt"), "w", encoding="ascii", newline="") as f:
+        f.write("%s %s %s\n" % (version, digest, base))
+    print("update package %.1f MB" % (os.path.getsize(packed) / 1e6))
 
 
 def compile_setup(payload, out):
@@ -192,6 +219,7 @@ def main():
         payload = os.path.join(work, "payload.zip")
         zip_up(root, payload)
         compile_setup(payload, os.path.abspath(a.out))
+        write_update(root, a.out, version, base_of())
     finally:
         shutil.rmtree(work, ignore_errors=True)
     with open(a.out, "rb") as f:
