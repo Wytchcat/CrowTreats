@@ -54,7 +54,7 @@ class YouTubePanel(ttk.Frame):
             row=2, column=0, columnspan=3, sticky="w", pady=6)
         who = ttk.Frame(main)
         who.grid(row=3, column=0, columnspan=3, sticky="ew", pady=(0, 6))
-        ttk.Label(who, text="Sign in to YouTube").pack(side="left", padx=(0, 8))
+        ttk.Label(who, text="Download sign-in (private videos only)").pack(side="left", padx=(0, 8))
         self.cookies, self.cookies_for = None, ""      # the sign-in made in this app's window, in memory only
         self.sign = tk.StringVar(self, NOT_SIGNED_IN)
         self.sign_box = ttk.Combobox(who, textvariable=self.sign, values=[NOT_SIGNED_IN] + list(yt.BROWSERS.values()), state="readonly", width=18)
