@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -21,7 +22,7 @@ TOOL = os.path.dirname(HERE)
 PY = sys.base_prefix
 
 APP = ["clips_core.py", "clips_ffmpeg.py", "clips_cli.py", "clips_window.py", "clips_youtube.py", "clips_signin.py",
-       "clips_youtube_window.py", "Clips.pyw", "clips.ico"]
+       "clips_youtube_window.py", "clips_update.py", "Clips.pyw", "clips.ico"]
 RUNTIME = ["python.exe", "pythonw.exe", "python3.dll", "python312.dll", "vcruntime140.dll", "vcruntime140_1.dll"]
 DLLS = ["_ctypes.pyd", "_tkinter.pyd", "tcl86t.dll", "tk86t.dll", "libffi-8.dll", "zlib1.dll", "_bz2.pyd", "_lzma.pyd",
         "_decimal.pyd", "_elementtree.pyd", "pyexpat.pyd", "select.pyd", "unicodedata.pyd", "winsound.pyd", "_queue.pyd",
@@ -129,7 +130,7 @@ def write(path, text):
         f.write(text)
 
 
-def stage(root, ytdlp, ytdlp_source_sha):
+def stage(root, ytdlp, ytdlp_source_sha, version):
     for f in APP:
         put(os.path.join(TOOL, f), os.path.join(root, "app", f))
     for f in RUNTIME:
@@ -148,6 +149,7 @@ def stage(root, ytdlp, ytdlp_source_sha):
     write(os.path.join(root, "LICENSES", "SOURCES.txt"), SOURCES)
     write(os.path.join(root, "LICENSES", "SOURCE-OFFER.txt"), OFFER.replace("%YTSHA%", ytdlp_source_sha))
     write(os.path.join(root, "ABOUT.txt"), ABOUT)
+    write(os.path.join(root, "app", "version.txt"), version)
     put(os.path.join(TOOL, "README.md"), os.path.join(root, "README.md"))
     # compiled once, never checked against the source, so the installed copy never writes or recompiles
     for d in (os.path.join(root, "runtime", "Lib"), os.path.join(root, "app")):
@@ -185,7 +187,8 @@ def main():
         root = os.path.join(work, "payload")
         with open(a.ytdlp_source, "rb") as f:
             source_sha = hashlib.sha256(f.read()).hexdigest()
-        stage(root, os.path.abspath(a.ytdlp), source_sha)
+        version = time.strftime("%Y.%m.%d.%H%M", time.gmtime())      # what Check for updates compares
+        stage(root, os.path.abspath(a.ytdlp), source_sha, version)
         payload = os.path.join(work, "payload.zip")
         zip_up(root, payload)
         compile_setup(payload, os.path.abspath(a.out))
@@ -193,6 +196,10 @@ def main():
         shutil.rmtree(work, ignore_errors=True)
     with open(a.out, "rb") as f:
         digest = hashlib.sha256(f.read()).hexdigest()
+    note = os.path.splitext(os.path.abspath(a.out))[0] + ".version.txt"
+    with open(note, "w", encoding="ascii", newline="") as f:          # goes on the release beside the setup file
+        f.write("%s %s\n" % (version, digest))
+    print("version %s, note in %s" % (version, note))
     print("%s  %.0f MB  sha256 %s" % (a.out, os.path.getsize(a.out) / 1e6, digest))
 
 

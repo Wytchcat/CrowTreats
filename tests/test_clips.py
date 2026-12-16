@@ -1,4 +1,5 @@
 import glob, hashlib, os, shutil, socket, subprocess, sys, tempfile, unittest
+from unittest import mock
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import hashlib
 import io
@@ -6,6 +7,7 @@ import json
 import threading
 import time
 import clips_core as core
+import clips_update
 import clips_ffmpeg as fx
 import clips_cli
 
@@ -196,8 +198,8 @@ class Launcher(unittest.TestCase):
 class NoAIorNetwork(unittest.TestCase):
     def test_code_has_no_model_or_network_calls(self):
         bad = ["import socket", "urllib", "requests", "http.client", "torch", "whisper", "onnx", "transformers", "llama", "openai", "ftplib", "smtplib", "urlopen"]
-        # clips_youtube.py uses the network; clips_signin.py talks to the browser window it opens, on this computer only
-        for f in sorted(x for x in os.listdir(HERE) if x.endswith((".py", ".pyw")) and x not in ("clips_youtube.py", "clips_signin.py")):
+        # clips_youtube.py uses the network, clips_update.py only asks the release page; clips_signin.py talks to the browser window it opens, on this computer only
+        for f in sorted(x for x in os.listdir(HERE) if x.endswith((".py", ".pyw")) and x not in ("clips_youtube.py", "clips_signin.py", "clips_update.py")):
             src = open(os.path.join(HERE, f), encoding="utf-8").read().lower()
             for b in bad:
                 self.assertNotIn(b.lower(), src, "%s mentions %s" % (f, b))
@@ -733,6 +735,50 @@ class SignInTest(unittest.TestCase):
         with self.assertRaisesRegex(core.ClipsError, "Cancelled"):
             si.sign_in("chrome", stop, page="about:blank", extra=["--headless=new"], ready=lambda tools: stop.set())
         self.assertEqual(glob.glob(os.path.join(tempfile.gettempdir(), si.PROFILE + "*")), [])
+
+
+class UpdateTest(unittest.TestCase):
+    """Check for updates, with a stand-in for the release page."""
+
+    def page(self, files):
+        class Reply(io.BytesIO):
+            headers = {}
+
+        def open_url(url, timeout=0):
+            name = url.rsplit("/", 1)[1]
+            if name not in files:
+                raise OSError("404")
+            return Reply(files[name])
+        return open_url
+
+    def test_note_and_checksum(self):
+        exe = b"MZ setup" * 1000
+        sha = hashlib.sha256(exe).hexdigest()
+        page = self.page({"ClipsSetup.version.txt": ("2026.12.16.1300 %s\n" % sha).encode(), "ClipsSetup.exe": exe})
+        self.assertEqual(clips_update.newest(page), ("2026.12.16.1300", sha))
+        path = clips_update.download(sha, open_url=page)
+        with open(path, "rb") as f:
+            self.assertEqual(f.read(), exe)
+        clips_update.remove(path)
+        self.assertFalse(os.path.exists(path))
+
+    def test_refuses(self):
+        for note in (b"", b"<html>not found</html>", b"2026.12.16.1300 abc", b"tomorrow " + b"a" * 64):
+            with self.assertRaises(core.ClipsError):
+                clips_update.newest(self.page({"ClipsSetup.version.txt": note}))
+        with self.assertRaises(core.ClipsError):
+            clips_update.newest(self.page({}))
+        made = []
+        real = tempfile.mkdtemp
+        with mock.patch("tempfile.mkdtemp", lambda **k: made.append(real(**k)) or made[-1]):
+            with self.assertRaisesRegex(core.ClipsError, "checksum"):
+                clips_update.download("0" * 64, open_url=self.page({"ClipsSetup.exe": b"changed"}))
+            stop = threading.Event()
+            stop.set()
+            with self.assertRaisesRegex(core.ClipsError, "Cancelled"):
+                clips_update.download("0" * 64, cancel=stop, open_url=self.page({"ClipsSetup.exe": b"x"}))
+        self.assertEqual([os.path.exists(d) for d in made], [False, False])
+        self.assertEqual(clips_update.installed("no-such-folder"), "")
 
 
 if __name__ == "__main__":

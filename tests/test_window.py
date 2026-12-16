@@ -251,6 +251,33 @@ def child():
 
     real_end_to_end(w, root, pump, idle, check, fx, (real_measure, real_cut, real_popen), opened, d, boxes)
 
+    # Check for updates, with stand-ins: nothing goes to the network
+    import clips_update as up
+    real = (up.installed, up.newest, up.download, up.run_setup, cw.ask, cw.tell, w.leave)
+    said, ran, left, answer = [], [], [], [False]
+    up.installed = lambda *a: "2026.01.01.0000"
+    cw.ask = lambda parent, title, text, **k: (said.append(text), answer[0])[1]
+    cw.tell = lambda parent, title, text: said.append(text)
+    up.download = lambda sha, report=None, cancel=None: (report(1, 2, "Downloading"), "C:\\x\\ClipsSetup.exe")[1]
+    up.run_setup = lambda path: ran.append(path)
+    w.leave = lambda: left.append(1)
+
+    def update():
+        del said[:]
+        w.check_updates()
+        pump(lambda: not w.busy, 10)
+        pump(seconds=0.3)
+    up.newest = lambda: ("2026.01.01.0000", "a" * 64)
+    update()
+    check("Check for updates says when there is nothing newer", "up to date" in said[0] and not ran, said)
+    up.newest = lambda: ("2026.02.01.0000", "a" * 64)
+    update()
+    check("a newer version is offered, and No changes nothing", "2026.02.01.0000" in said[0] and not ran and not left, (said, ran))
+    answer[0] = True
+    update()
+    check("Yes downloads it, opens setup and closes the app", ran == ["C:\\x\\ClipsSetup.exe"] and left == [1], (ran, left))
+    up.installed, up.newest, up.download, up.run_setup, cw.ask, cw.tell, w.leave = real
+
     # the From YouTube tab, with a stand-in for yt-dlp: nothing goes to the network
     check("no network code is loaded until the button is used", "clips_youtube" not in sys.modules)
     import test_clips

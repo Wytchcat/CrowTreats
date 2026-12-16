@@ -1,6 +1,6 @@
 # Clips tool (no AI)
 
-Cuts a long local video into short vertical (9:16) clips. No AI model. The clip cutting is fully offline; only the optional **From YouTube** tab uses the internet. It never posts anything and never touches the original video.
+Cuts a long local video into short vertical (9:16) clips. No AI model. The clip cutting is fully offline; only the optional **From YouTube** tab and **Check for updates** use the internet. It never posts anything and never touches the original video.
 
     Clips.pyw                                        # double-click: opens the window, no console
     python clips_window.py                          # the window: pick a video, Suggest clips, Watch, tick, Cut ticked
@@ -78,10 +78,12 @@ Tap **Update yt-dlp**. YouTube changes often, and that is the part that fetches 
    for you only; no administrator is needed and nothing else on the PC changes. If the download fails, check the
    internet and press **Retry**.
 4. Open **Clips (no AI)** from the desktop icon or the Start menu.
-5. Open the **From YouTube** tab and paste a video link, or choose a video file already on the PC.
-6. Press **Suggest clips**, press **Watch** to preview, tick the clips you want, then press **Cut ticked**. The clips are
+5. To update later, press **Check for updates** (top right). If a newer version is on the release page, it downloads
+   it, checks it against its published checksum, closes Clips and opens setup, where you press **Reinstall**.
+6. Open the **From YouTube** tab and paste a video link, or choose a video file already on the PC.
+7. Press **Suggest clips**, press **Watch** to preview, tick the clips you want, then press **Cut ticked**. The clips are
    saved in a `clips` folder beside the video, and the folder opens when they are done.
-7. To remove it: Windows Settings, Apps, **Clips (no AI)**, Uninstall.
+8. To remove it: Windows Settings, Apps, **Clips (no AI)**, Uninstall.
 
 Only fetch videos you own or have permission to use. A 2-hour 4K video takes about 25 minutes to measure and about
 20 minutes to cut 20 clips on an ordinary laptop.
@@ -100,7 +102,7 @@ left half on top, right half below. It is your choice per run; nothing looks for
 **YouTube.** The **From YouTube** tab fetches one video (or the ticked videos of a playlist or channel list) with yt-dlp,
 and only the subtitles the creator uploaded. On the command line, give a video link in
 place of the file. Only fetch videos you own or have permission to use; YouTube's terms restrict downloading
-otherwise. `clips_youtube.py` is the only file that uses the network. yt-dlp is looked for in `CLIPS_YTDLP`, beside
+otherwise. The network is used only by `clips_youtube.py` (and its sign-in window) and `clips_update.py`. yt-dlp is looked for in `CLIPS_YTDLP`, beside
 the installed app, in `Documents\yt-dlp`, then on PATH.
 
 ### Clips without downloading the whole video
