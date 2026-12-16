@@ -233,7 +233,7 @@ def main():
         check("the setup program ends normally", hd.finished(pi) == 0)
         want = ["app/clips_core.py", "app/Clips.pyw", "ffmpeg/bin/ffmpeg.exe", "ffmpeg/bin/ffprobe.exe", "yt-dlp/yt-dlp",
                 "runtime/pythonw.exe", "runtime/python312._pth", "LICENSES/FFmpeg-GPL-3.0.txt", "LICENSES/SOURCES.txt", "LICENSES/SOURCE-OFFER.txt",
-                "LICENSES/Python-LICENSE.txt", "LICENSES/yt-dlp-Unlicense.txt", "LICENSES/Deno-MIT.txt", "deno/deno.exe", "ABOUT.txt", "uninstall.exe", "install.log"]
+                "LICENSES/Python-LICENSE.txt", "LICENSES/yt-dlp-Unlicense.txt", "LICENSES/Deno-MIT.txt", "deno/deno.exe", "ABOUT.txt", "app/version.txt", "app/clips_update.py", "uninstall.exe", "install.log"]
         have = [f.replace("\\", "/") for f in files(inst)]
         check("every part and licence is installed", [x for x in want if x not in have] == [], [x for x in want if x not in have])
         check("a Start menu entry and a desktop icon (first install)",

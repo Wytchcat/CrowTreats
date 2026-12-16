@@ -220,6 +220,7 @@ class ClipsWindow:
         ttk.Combobox(opts, textvariable=self.reframe, values=["blur", "crop", "stack"], state="readonly", width=6).pack(
             side="left", padx=(0, 14))
         ttk.Checkbutton(opts, text="Spread over the video", variable=self.spread).pack(side="left")
+        ttk.Button(opts, text="Check for updates", command=self.check_updates).pack(side="right")
 
         wf = ttk.Frame(shared, padding=(0, 6, 0, 0))
         wf.pack(fill="x")
@@ -400,6 +401,54 @@ class ClipsWindow:
             text = "Clips (no AI): cut a long video into short vertical clips. No AI is used."
         tell(self.root, "About Clips", text)
 
+    # ---- updates ----
+    def check_updates(self):
+        import clips_update              # only now is any network code loaded
+        if self.busy or (self.yw is not None and self.yw.busy):
+            tell(self.root, "Check for updates", "Clips is still working. Let it finish, or press Cancel, then check again.")
+            return
+        have = clips_update.installed()
+        if not have:
+            tell(self.root, "Check for updates", "This copy was not installed by ClipsSetup.exe, so it cannot update itself.")
+            return
+        self.book.select(self.maintab)
+        self.status.set("Checking for updates...")
+
+        def check_job(have):
+            return (have,) + clips_update.newest()
+        self._start(check_job, have)
+
+    def offer_update(self, have, new, sha):
+        import clips_update
+        if new <= have:
+            self.status.set("Clips is up to date.")
+            tell(self.root, "Check for updates", "Clips is up to date (version %s)." % have)
+            return
+        if not ask(self.root, "Update Clips", "A newer Clips is ready (version %s, yours is %s).\n\nUpdate downloads it, closes "
+                   "Clips and opens setup. Press Reinstall there. Setup also downloads ffmpeg and Deno again, about 160 MB."
+                   % (new, have), yes="Update", no="Not now"):
+            self.status.set("Not updated.")
+            return
+
+        def get_job(sha):
+            return clips_update.download(sha, lambda *a: self.q.put(("step", a)), self.cancel)
+        self.status.set("Downloading the update...")
+        self._start(get_job, sha)
+
+    def install_update(self, path):
+        import clips_update
+        try:
+            clips_update.run_setup(path)
+        except OSError as e:
+            self.status.set("Setup could not be opened.")
+            tell(self.root, "Clips", "Setup could not be opened: %s" % e)
+            return
+        self.leave()                     # setup replaces the files, so this window has to be gone
+
+    def leave(self):
+        self.stop_watching()
+        self.root.destroy()
+
     # ---- jobs ----
     def _start(self, job, *args):
         self.cancel.clear()
@@ -519,8 +568,7 @@ class ClipsWindow:
             if not ask(self.root, "Recording", "A live stream is being recorded. Close anyway? The recorded parts stay in the "
                        "downloads folder, not joined into one video.", yes="Close anyway", no="Keep recording"):
                 return
-        self.stop_watching()
-        self.root.destroy()
+        self.leave()
 
     def _busy(self, busy):
         self.busy = busy
@@ -564,6 +612,13 @@ class ClipsWindow:
             self.status.set(value)
             if value != "Cancelled.":
                 tell(self.root, "Clips", value)
+        elif kind in ("check_job", "get_job"):
+            if self.cancel.is_set():
+                self.status.set("Cancelled.")
+            elif kind == "check_job":
+                self.offer_update(*value)
+            else:
+                self.install_update(value)
         elif kind == "suggest_job":
             self.data = value
             _, _, _, notes, sug = value
