@@ -225,7 +225,6 @@ class ClipsWindow:
             ttk.Entry(files, textvariable=var).grid(row=r, column=1, sticky="ew", pady=2)
             ttk.Button(files, text="Choose...", command=lambda k=key, t=types: self.choose(k, t)).grid(
                 row=r, column=2, padx=(8, 0), pady=2)
-        ttk.Button(files, text="Get from YouTube...", command=self.youtube).grid(row=0, column=3, padx=(8, 0), pady=2)
         ttk.Button(files, text="About", command=self.about).grid(row=len(rows) - 1, column=3, sticky="ew", padx=(8, 0), pady=2)
 
         opts = ttk.Frame(main, padding=(0, 8, 0, 0))
@@ -336,10 +335,6 @@ class ClipsWindow:
         for k, v in w.items():
             self.weights[k].set("%g" % v)
 
-    def youtube(self):
-        self.build_panel()
-        self.book.select(self.ytab)
-
     def build_panel(self):
         if self.yw is None:
             import clips_youtube_window        # only now is any network code loaded
@@ -350,7 +345,7 @@ class ClipsWindow:
         self.book.select(self.maintab)
 
     def review(self, folders):
-        """List clips already made (by the Get from YouTube window) so they can be watched and chosen from here."""
+        """List clips already made (by the From YouTube tab) so they can be watched and chosen from here."""
         sug, saved, titles = [], {}, len(folders) > 1
         for folder in folders:
             title, rows = read_clip_report(folder)

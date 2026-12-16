@@ -154,6 +154,10 @@ def child():
     root = tk.Tk()
     errors = []
     w = cw.ClipsWindow(root)
+
+    def youtube():          # as a person does it: click the tab, which builds it the first time
+        w.book.select(w.ytab)
+        pump()
     root.report_callback_exception = lambda *a: errors.append(a[1])
     pump()
     idle = lambda: w.worker is not None and not w.worker.is_alive() and w.q.empty() and not w.busy
@@ -247,7 +251,7 @@ def child():
 
     real_end_to_end(w, root, pump, idle, check, fx, (real_measure, real_cut, real_popen), opened, d, boxes)
 
-    # Get from YouTube, with a stand-in for yt-dlp: nothing goes to the network
+    # the From YouTube tab, with a stand-in for yt-dlp: nothing goes to the network
     check("no network code is loaded until the button is used", "clips_youtube" not in sys.modules)
     import test_clips
     fake = os.path.join(d, "fake_ytdlp.py")
@@ -256,7 +260,7 @@ def child():
     os.environ["CLIPS_YTDLP"] = fake
     fx_find = fx.find_ffmpeg
     fx.find_ffmpeg = lambda name: os.path.join(d, name)
-    w.youtube()
+    youtube()
     yw = w.yw
     pump(seconds=0.3)
     check("fetching only the clips is on to start with", yw.only.get() and yw.only_n.get() == "5")
@@ -289,7 +293,7 @@ def child():
           and all(os.path.isfile(f) for f in w.saved.values()), (len(w.tree.get_children()), len(w.saved), w.review_only))
     check("their place in the video and why are shown", w.tree.set("2", "why") == "why 2" and w.tree.set("2", "start") == cw.clock(200.0),
           (w.tree.set("2", "why"), w.tree.set("2", "start")))
-    w.youtube()
+    youtube()
     # a job that ignores Cancel is cut off, then the window stops waiting for it
     cw.FORCE_AFTER, cw.ABANDON_AFTER = 0.5, 0.5
     stuck = threading.Event()
@@ -310,8 +314,8 @@ def child():
     cw.stop_programs = real_stop
     ww.yt.clips_only = real_only2
     cw.FORCE_AFTER, cw.ABANDON_AFTER = 8.0, 4.0
-    w.youtube()
-    check("the Get from YouTube button brings back the same tab", w.book.select() == str(w.ytab) and w.yw is yw, w.book.select())
+    youtube()
+    check("the From YouTube tab comes back as it was left", w.book.select() == str(w.ytab) and w.yw is yw, w.book.select())
     ww.yt.clips_only = real_only
     yw.only.set(False)
     yw.link.set("https://evil.example/watch?v=abcdefghijk")
@@ -327,7 +331,7 @@ def child():
           w.paths["video"].get().endswith("a video [abcdefghijk].mp4") and w.paths["subs"].get().endswith(".en.srt"),
           (w.paths["video"].get(), w.paths["subs"].get()))
     check("its clips would be saved beside it", os.path.join("clips", "a video [abcdefghijk]") in w.paths["out"].get(), w.paths["out"].get())
-    w.youtube()
+    youtube()
     yw.link.set("https://www.youtube.com/playlist?list=PLx")
     yw.go()
     pump(lambda: not yw.busy, 10)
@@ -371,7 +375,7 @@ def child():
                        check=True, creationflags=0x08000000)
     fx.find_ffmpeg = fx_find
     os.environ["FAKE_LIVE"], os.environ["FAKE_SECONDS"] = "is_live", "40"
-    w.youtube()
+    youtube()
     yw = w.yw
     pump(seconds=0.3)
     yw.reset()
