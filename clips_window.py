@@ -70,6 +70,7 @@ def stop_programs():
 def read_clip_report(folder):
     """(video title, [(start, end, score, why, clip file)]) from the report.md beside clips made from a link."""
     title, rows = os.path.basename(folder), []
+    trims = fx.read_trims(folder)
     try:
         with open(os.path.join(folder, "report.md"), encoding="utf-8") as f:
             lines = f.read().splitlines()
@@ -83,10 +84,75 @@ def read_clip_report(folder):
             path = os.path.join(folder, cells[0] + ".mp4")
             try:
                 if os.path.isfile(path):
-                    rows.append((float(cells[1]), float(cells[2]), float(cells[3]), "|".join(cells[4:]), path))
+                    now = trims.get(cells[0] + ".mp4", {})
+                    rows.append((float(now.get("start", cells[1])), float(now.get("end", cells[2])), float(cells[3]),
+                                 "|".join(cells[4:]), path))
             except ValueError:
                 pass
     return title, rows
+
+
+class TrimBox(tk.Toplevel):
+    """Make a clip longer, shorter or move it, within the spare footage. Escape and X change nothing."""
+
+    def __init__(self, parent, number, trim, start, end, preview):
+        parent = parent.winfo_toplevel()
+        super().__init__(parent, bg=BG)
+        self.withdraw()
+        self.title("Adjust clip %d" % number)
+        self.transient(parent)
+        dark_title(self)
+        self.answer, self.low, self.high = None, float(trim.get("zero", 0.0)), float(trim["last"])
+        self.start, self.end = float(start), float(end)
+        body = ttk.Frame(self, padding=18)
+        body.pack(fill="both", expand=True)
+        self.text = tk.StringVar(self)
+        ttk.Label(body, textvariable=self.text, justify="left").grid(row=0, column=0, columnspan=5, sticky="w", pady=(0, 10))
+        self.steps = {}
+        for row, (label, which) in enumerate((("Start", "start"), ("End", "end")), 1):
+            ttk.Label(body, text=label).grid(row=row, column=0, sticky="w", padx=(0, 10))
+            for col, step in enumerate((-5, -1, 1, 5), 1):
+                b = self.steps[which, step] = ttk.Button(body, text="%+d s" % step, width=6,
+                                                         command=lambda w=which, s=step: self.move(w, s))
+                b.grid(row=row, column=col, padx=2, pady=2)
+        row = ttk.Frame(self, padding=(18, 0, 18, 14))
+        row.pack(fill="x")
+        self.cancel_btn = ttk.Button(row, text="Cancel", style="Accent.TButton", command=self.destroy)
+        self.cancel_btn.pack(side="right", padx=(8, 0))
+        self.save_btn = ttk.Button(row, text="Save", command=self.save)
+        self.save_btn.pack(side="right", padx=(8, 0))
+        self.preview_btn = ttk.Button(row, text="Preview", command=lambda: preview(self.start, self.end))
+        self.preview_btn.pack(side="left")
+        self.protocol("WM_DELETE_WINDOW", self.destroy)
+        self.bind("<Escape>", lambda e: self.destroy())
+        self.bind("<Return>", lambda e: self.cancel_btn.invoke())
+        self.show()
+        self.update_idletasks()
+        w, h = self.winfo_reqwidth(), self.winfo_reqheight()
+        self.geometry("+%d+%d" % (max(0, parent.winfo_rootx() + (parent.winfo_width() - w) // 2),
+                                  max(0, parent.winfo_rooty() + (parent.winfo_height() - h) // 2)))
+        self.deiconify()
+        self.cancel_btn.focus_set()
+
+    def move(self, which, step):
+        if which == "start":
+            self.start = max(self.low, min(self.start + step, self.end - 1.0))
+        else:
+            self.end = min(self.high, max(self.end + step, self.start + 1.0))
+        self.show()
+
+    def show(self):
+        self.text.set("Starts %s, ends %s: %d seconds long.\nThere is footage from %s to %s."
+                      % (clock(self.start), clock(self.end), round(self.end - self.start), clock(self.low), clock(self.high)))
+
+    def save(self):
+        self.answer = (self.start, self.end)
+        self.destroy()
+
+    def wait(self):
+        self.grab_set()
+        self.wait_window()
+        return self.answer
 
 
 def read_approved(folder):
@@ -326,13 +392,15 @@ class ClipsWindow:
         self.cancel_btn = ttk.Button(foot, text="Cancel", command=self.do_cancel)
         self.cancel_btn.pack(side="left")
         self.watch_btn = ttk.Button(foot, text="Watch", command=self.watch)
-        self.watch_btn.pack(side="left", padx=(20, 0))
+        self.watch_btn.pack(side="left", padx=(8, 0))
+        self.adjust_btn = ttk.Button(foot, text="Adjust...", command=self.adjust)
+        self.adjust_btn.pack(side="left", padx=(8, 0))
         self.folder_btn = ttk.Button(foot, text="Open folder", command=self.open_folder)
-        self.folder_btn.pack(side="left", padx=8)
+        self.folder_btn.pack(side="left", padx=(8, 0))
         extra = self.foot_extra = ttk.Frame(foot)          # shown by More options
-        ttk.Label(extra, text="Suggestions").pack(side="left", padx=(12, 6))
+        ttk.Label(extra, text="Suggestions").pack(side="left", padx=(8, 4))
         ttk.Spinbox(extra, textvariable=self.count, from_=1, to=600, width=5).pack(side="left")
-        ttk.Checkbutton(extra, text="Replace old clips", variable=self.overwrite).pack(side="left", padx=14)
+        ttk.Checkbutton(extra, text="Replace old clips", variable=self.overwrite).pack(side="left", padx=(8, 0))
 
         self.progress = ttk.Progressbar(main, mode="determinate", maximum=1)
         self.progress.grid(row=5, column=0, sticky="ew", pady=(8, 4))
@@ -683,6 +751,7 @@ class ClipsWindow:
         self.cut_btn.state(["!disabled"] if not busy and self.data and not self.review_only else ["disabled"])
         self.cancel_btn.state(["!disabled"] if busy else ["disabled"])
         self.watch_btn.state(["!disabled"] if not busy and self.data and self.tree.selection() else ["disabled"])
+        self.adjust_btn.state(["!disabled"] if not busy and self.data and self.tree.selection() else ["disabled"])
         self.folder_btn.state(["!disabled"] if self.saved_in else ["disabled"])
         # greyed buttons alone looked like missing ones: say what is going on, in the middle of the window
         self.suggest_btn.configure(text="Working..." if busy else "Suggest clips")
@@ -728,6 +797,14 @@ class ClipsWindow:
                 self.offer_update(*value)
             else:
                 self.install_update(value)
+        elif kind == "trim_job":
+            rank, dst, trim, start, end = value
+            c = self.data[4][rank - 1]
+            self.retimed(c, start, end)
+            if self.review_only:
+                fx.write_trim(c["folder"], os.path.basename(dst), dict(trim, start=start, end=end))
+            self._busy(False)
+            self.status.set("Clip %d cut again: %s to %s. Press Watch to see it." % (rank, clock(start), clock(end)))
         elif kind == "suggest_job":
             self.data = value
             _, _, _, notes, sug = value
@@ -787,6 +864,56 @@ class ClipsWindow:
         except (OSError, core.ClipsError) as e:
             return tell(self.root, "Clips", "It could not be played: %s" % e)
         log("watching: " + " ".join(cmd[1:]))
+
+    # ---- changing a clip ----
+    def trim_of(self, c):
+        """What this row can be re-cut from, or None."""
+        if self.review_only:
+            return fx.read_trims(c["folder"]).get(os.path.basename(self.saved[c["rank"]]))
+        src, m, cues = self.data[0], self.data[1], self.data[2]
+        begin, end = c.setdefault("first_times", (c["start"], c["end"]))
+        return {"src": os.path.abspath(src), "zero": max(0.0, begin - fx.SPARE),
+                "last": min(m["duration"], end + fx.SPARE), "reframe": self.reframe.get(), "cues": [list(q) for q in cues]}
+
+    def adjust(self):
+        sel = self.tree.selection()
+        if not sel or not self.data or self.busy:
+            return
+        c = self.data[4][int(sel[0]) - 1]
+        trim = self.trim_of(c)
+        if not trim:
+            return tell(self.root, "Adjust", "No spare footage was kept for this clip. Clips made from a YouTube link from "
+                        "now on, with Only fetch the clips ticked, can be adjusted.")
+        got = TrimBox(self.root, c["rank"], trim, c["start"], c["end"],
+                      lambda start, end: self.preview(c, trim, start, end)).wait()
+        self.stop_watching()
+        if not got or got == (c["start"], c["end"]):
+            return
+        saved = self.saved.get(c["rank"])
+        if saved and os.path.isfile(saved):
+            def trim_job(rank, dst, trim, start, end):
+                return (rank, dst, trim) + fx.retrim(dst, trim, start, end, cancel=self.cancel)
+            self.status.set("Cutting clip %d again..." % c["rank"])
+            self._start(trim_job, c["rank"], saved, trim, *got)
+        else:
+            self.retimed(c, *got)
+            self.status.set("Clip %d changed. It is cut this way when you press Cut ticked." % c["rank"])
+
+    def retimed(self, c, start, end):
+        c["start"], c["end"] = start, end
+        self.tree.set(str(c["rank"]), "start", clock(start))
+        self.tree.set(str(c["rank"]), "end", clock(end))
+
+    def preview(self, c, trim, start, end):
+        src = trim["src"] if os.path.isabs(trim["src"]) else os.path.join(c["folder"], trim["src"])
+        try:
+            self.stop_watching()
+            self.player = subprocess.Popen(
+                fx.watch_command(src, start - float(trim.get("zero", 0.0)), end - start, title="Preview (Escape closes)",
+                                 reframe=trim.get("reframe", "blur")),
+                creationflags=fx.CREATE_NO_WINDOW, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except (OSError, core.ClipsError) as e:
+            tell(self.root, "Clips", "It could not be played: %s" % e)
 
     def stop_watching(self):
         if self.player and self.player.poll() is None:

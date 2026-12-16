@@ -630,6 +630,27 @@ class FromLinkTest(unittest.TestCase):
             self.assertLess(off, 3.0, "clip %d shows another moment" % i)
             self.assertAlmostEqual(fx.probe(clip)["duration"], pick["end"] - pick["start"], delta=0.3)
 
+    def test_spare_footage_and_retrim(self):
+        info = {"title": "t", "requested_formats": [{"url": self.picture, "vcodec": "avc1"}, {"url": self.voice, "vcodec": "none"}]}
+        self.fetched = {}
+        out = os.path.join(self.d, "spare's")
+        made, _ = fx.link_clips(info, self.reader, out, 1, min_len=8, max_len=12, reframe="crop", spare=15.0)
+        trim = fx.read_trims(out)["clip-1.mp4"]
+        self.assertLessEqual(trim["zero"], max(0.0, trim["start"] - 15) + 0.01)
+        self.assertGreaterEqual(trim["last"], trim["start"] + 8)
+        self.assertTrue(os.path.isfile(os.path.join(out, trim["src"])))
+        start, end = fx.retrim(made[0], trim, trim["start"] - 4, trim["end"] + 3)
+        self.assertAlmostEqual(fx.probe(made[0])["duration"], end - start, delta=0.3)
+        got = self.frame(made[0], 2, "scale=108:192")
+        off = min(sum(abs(x - y) for x, y in zip(got, self.frame(self.picture, start + 2 + k / 25.0,
+                  "crop=ih*9/16:ih,scale=108:192"))) / len(got) for k in (-2, -1, 0, 1, 2))
+        self.assertLess(off, 3.0, "the longer clip shows another moment")
+        self.assertEqual(fx.retrim(made[0], trim, -100, 10000)[0], trim["zero"])     # held inside what was kept
+        with self.assertRaises(core.ClipsError):
+            fx.retrim(made[0], trim, trim["start"], trim["start"] + 0.2)
+        with mock.patch.object(core, "flashes", lambda scenes: True), self.assertRaisesRegex(core.ClipsError, "flashing"):
+            fx.retrim(made[0], trim, trim["start"], trim["end"])
+
     def frame(self, path, second, shape):
         raw = os.path.join(self.d, "frame.gray")
         subprocess.run([fx.find_ffmpeg(), "-nostdin", "-v", "error", "-y", "-ss", "%.3f" % second, "-i", path, "-frames:v", "1",

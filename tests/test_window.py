@@ -376,6 +376,29 @@ def child():
     w.toggle(row)
     check("it can be approved there and then, and that is written beside it",
           cw.read_approved(first) == {"clip-1.mp4"} and "approved" in w.status.get(), (cw.read_approved(first), w.status.get()))
+    real_retrim, asked_trim = fx.retrim, []
+    cw.fx.write_trim(first, "clip-1.mp4", {"src": "spare/spare-1.mp4", "zero": 0.0, "last": 55.0, "start": 10.0, "end": 40.0})
+    fx.retrim = lambda dst, trim, start, end, cancel=None: (asked_trim.append((start, end)), (start, end))[1]
+    real_wait, pressed = cw.TrimBox.wait, []
+    def press(box):
+        pressed.append((str(box.focus_get()) == str(box.cancel_btn), box.winfo_ismapped()))
+        for _ in range(9):
+            box.steps["start", -5].invoke()
+        for _ in range(9):
+            box.steps["end", 5].invoke()
+        box.save_btn.invoke()
+        return box.answer
+    cw.TrimBox.wait = press
+    w.tree.selection_set(row)
+    pump(seconds=0.3)
+    w.adjust_btn.invoke()
+    pump(lambda: not w.busy and asked_trim, 10)
+    pump(seconds=0.3)
+    check("Adjust lengthens a clip as far as its spare footage and no further, while the batch goes on",
+          asked_trim == [(0.0, 55.0)] and w.tree.set(row, "end") == cw.clock(55.0) and int(row) in w.ticked and yw.busy,
+          (asked_trim, w.tree.set(row, "end"), yw.busy))
+    check("and the new times are remembered", cw.read_clip_report(first)[1][0][:2] == (0.0, 55.0), cw.read_clip_report(first))
+    cw.TrimBox.wait, fx.retrim = real_wait, real_retrim
     gate.set()
     pump(lambda: not yw.busy, 10)
     pump(seconds=0.3)
@@ -529,10 +552,10 @@ def child():
 
     root.geometry("760x520")
     pump(seconds=0.5)
-    inside = [x for x in (w.suggest_btn, w.cut_btn, w.cancel_btn, w.watch_btn, w.folder_btn, w.progress)
+    inside = [x for x in (w.suggest_btn, w.cut_btn, w.cancel_btn, w.watch_btn, w.adjust_btn, w.folder_btn, w.progress)
               if x.winfo_ismapped() and x.winfo_rooty() + x.winfo_height() <= root.winfo_rooty() + root.winfo_height()
               and x.winfo_rootx() + x.winfo_width() <= root.winfo_rootx() + root.winfo_width()]
-    check("at the smallest size the buttons and bar are still inside", len(inside) == 6, len(inside))
+    check("at the smallest size the buttons and bar are still inside", len(inside) == 7, len(inside))
     check("no errors inside Tk", not errors, errors)
     if shots:
         fx.measure = lambda path, cancel=None, progress=None: dict(m)
@@ -556,6 +579,10 @@ def child():
         pump(seconds=1)
         shot(bx, os.path.join(shots, "popup.png"))
         bx.close()
+        tb = cw.TrimBox(root, 1, {"zero": 103.0, "last": 157.0}, 118.0, 142.0, lambda a, b: None)
+        pump(seconds=1)
+        shot(tb, os.path.join(shots, "adjust.png"))
+        tb.destroy()
     root.destroy()
     print("%d failed" % len(failed))
     return 1 if failed else 0
