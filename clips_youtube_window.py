@@ -59,6 +59,8 @@ class YouTubePanel(ttk.Frame):
         self.sign = tk.StringVar(self, NOT_SIGNED_IN)
         self.sign_box = ttk.Combobox(who, textvariable=self.sign, values=[NOT_SIGNED_IN] + list(yt.BROWSERS.values()), state="readonly", width=18)
         self.sign_box.pack(side="left")
+        self.picked = threading.Event()         # set by Use this channel, which shows while the sign-in window is open
+        self.use_btn = ttk.Button(who, text="Use this channel", style="Accent.TButton", command=self.use_channel)
         self.studio_btn = ttk.Button(who, text="My videos in YouTube Studio...", command=self.studio)
         self.studio_btn.pack(side="right")
         self.sign_note = ttk.Label(main, text="", style="Dim.TLabel", wraplength=900, justify="left")
@@ -134,9 +136,10 @@ class YouTubePanel(ttk.Frame):
         try:
             if not self.cookies or self.cookies_for != browser:
                 self.cookies = None
-                self.q.put(("step", "Sign in to YouTube in the %s window that just opened. It closes by itself."
-                            % yt.BROWSERS[browser]))
-                self.cookies, self.cookies_for = signin.sign_in(browser, self.cancel), browser
+                self.q.put(("step", "Sign in to YouTube in the %s window that just opened." % yt.BROWSERS[browser]))
+                self.picked.clear()
+                self.cookies, self.cookies_for = signin.sign_in(
+                    browser, self.cancel, done=self.picked, signed=lambda: self.q.put(("signed", None))), browser
                 self.q.put(("step", "Signed in. Working..."))
             with signin.cookie_file(self.cookies) as path:
                 return work(path, *args)
@@ -146,6 +149,10 @@ class YouTubePanel(ttk.Frame):
         finally:
             if not keep:
                 self.cookies = None
+
+    def use_channel(self):
+        self.picked.set()
+        self.use_btn.pack_forget()
 
     def studio(self):
         """No link needed: sign in to YouTube Studio and download a video there."""
@@ -430,6 +437,7 @@ class YouTubePanel(ttk.Frame):
             self.working.place(in_=self.tree, relx=0.5, rely=0.5, anchor="center")
         else:
             self.working.place_forget()
+            self.use_btn.pack_forget()
         if not busy:
             self.recording = None
             self.cancel_btn.configure(text="Cancel")
@@ -440,6 +448,11 @@ class YouTubePanel(ttk.Frame):
             what, value = self.q.get()
             if what == "step":
                 self.status.set(value)
+            elif what == "signed":
+                if self.busy and not self.picked.is_set():
+                    self.use_btn.pack(side="left", padx=(8, 0))
+                    self.status.set("Signed in. If you have more than one channel, switch to the one you want in that "
+                                    "window, then press Use this channel.")
             elif what == "one":
                 self.done(*value)
             elif what == "made":

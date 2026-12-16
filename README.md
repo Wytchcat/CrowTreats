@@ -171,8 +171,8 @@ to upload, never sees your password, and keeps the sign-in encrypted for your Wi
 
 Public and unlisted videos need no sign-in, so leave it at **Not signed in**. Otherwise:
 1. On the **From YouTube** tab, choose **Google Chrome** or **Opera** under **Sign in to YouTube**.
-2. Paste the link and press **Get**. A separate, empty browser window opens: sign in to YouTube there. It closes by
-   itself once you are signed in.
+2. Paste the link and press **Get**. A separate, empty browser window opens: sign in to YouTube there. If you have
+   more than one channel, switch to the one you want in that window. Then press **Use this channel** in Clips.
 3. Fetch one video at a time.
 
 What this does: the window that opens has its own empty profile, so your everyday browser and its sign-ins are never
