@@ -119,8 +119,10 @@ def apply_theme(root):
     s.configure("Horizontal.TProgressbar", background=ACCENT)
     s.configure("Dim.TLabel", foreground=DIM)
     s.configure("TNotebook", background=BG, borderwidth=0)
-    s.configure("TNotebook.Tab", background=PANEL, foreground=DIM, padding=(16, 6), borderwidth=0)
-    s.map("TNotebook.Tab", background=[("selected", FIELD)], foreground=[("selected", ACCENT_HI)])
+    # both tabs one size, chosen or not: only the colour says which one is showing
+    s.configure("TNotebook.Tab", background=PANEL, foreground=DIM, padding=(16, 6), borderwidth=0, width=26, anchor="center")
+    s.map("TNotebook.Tab", background=[("selected", FIELD)], foreground=[("selected", ACCENT_HI)],
+          padding=[("selected", (16, 6))], expand=[("selected", (0, 0, 0, 0))])
     s.configure("Status.TLabel", foreground=ACCENT_HI, font=BOLD)       # what it is doing, in the orange
     s.configure("Working.TLabel", background=FIELD, foreground=FG, font=BOLD)
 
