@@ -1,6 +1,6 @@
 # Clips tool (no AI)
 
-Cuts a long local video into short vertical (9:16) clips. No AI model. The clip cutting is fully offline; only the optional **From YouTube** tab and **Check for updates** use the internet. It never posts anything and never touches the original video.
+Cuts a long local video into short vertical (9:16) clips. No AI model. The clip cutting is fully offline; only the optional **From YouTube** tab and **Check for updates** use the internet. It posts nothing unless you press **Upload**, and never touches the original video.
 
     Clips.pyw                                        # double-click: opens the window, no console
     python clips_window.py                          # the window: pick a video, Suggest clips, Watch, tick, Cut ticked
@@ -110,7 +110,7 @@ left half on top, right half below. It is your choice per run; nothing looks for
 **YouTube.** The **From YouTube** tab fetches one video (or the ticked videos of a playlist or channel list) with yt-dlp,
 and only the subtitles the creator uploaded. On the command line, give a video link in
 place of the file. Only fetch videos you own or have permission to use; YouTube's terms restrict downloading
-otherwise. The network is used only by `clips_youtube.py` (and its sign-in window) and `clips_update.py`. yt-dlp is looked for in `CLIPS_YTDLP`, beside
+otherwise. The network is used only by `clips_youtube.py` (and its sign-in window), `clips_upload.py` and `clips_update.py`. yt-dlp is looked for in `CLIPS_YTDLP`, beside
 the installed app, in `Documents\yt-dlp`, then on PATH.
 
 ### Clips without downloading the whole video
@@ -147,6 +147,25 @@ Paste the stream's link and press **Get**.
   **Stop recording** ends it and keeps it.
 - Each recording also keeps its working parts in a folder named `live-...` next to the video. Once the recorded video
   plays, you may delete that folder.
+
+### Uploading approved clips as Shorts
+On a list of finished clips, tick **Approve** and press **Upload...**. Choose the hours between posts, the start, and
+whether the videos are made for children (YouTube requires an answer). Each clip goes up private, and YouTube makes it
+public at its time, even if the PC is off. A clip already uploaded is never sent again. You can move the times in
+YouTube Studio. YouTube allows this app 100 uploads a day, and a channel may have a lower limit of its own.
+
+**One-time setup**, using Google's own free developer console:
+1. [Create a project](https://console.cloud.google.com/projectcreate).
+2. Turn on [YouTube Data API v3](https://console.cloud.google.com/apis/library/youtube.googleapis.com).
+3. Set up the [consent screen](https://console.cloud.google.com/auth/overview) as **External**, then press
+   **Publish app** (left in testing, the sign-in ends after 7 days).
+4. Under [Clients](https://console.cloud.google.com/auth/clients), create a **Desktop app** client and download its
+   JSON file.
+
+The first **Upload** asks for that file, then opens Google's sign-in page in Chrome or Opera. Google warns that the app
+is not verified, because it is your own project: choose **Advanced**, then continue. The app asks only for permission
+to upload, never sees your password, and keeps the sign-in encrypted for your Windows account
+(`%APPDATA%\ClipsNoAI\youtube.dat`; delete it to disconnect).
 
 ### Signing in (members-only, private or age-restricted videos)
 

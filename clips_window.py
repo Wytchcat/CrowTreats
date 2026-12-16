@@ -1,6 +1,8 @@
 """Clips tool, the window. No AI, no network: it only calls clips_core and clips_ffmpeg. Run: python clips_window.py"""
 import ctypes
 import json
+import datetime
+import gc
 import os
 import queue
 import subprocess
@@ -148,6 +150,90 @@ class TrimBox(tk.Toplevel):
     def save(self):
         self.answer = (self.start, self.end)
         self.destroy()
+
+    def wait(self):
+        self.grab_set()
+        self.wait_window()
+        return self.answer
+
+
+class UploadBox(tk.Toplevel):
+    """How the approved clips go up. Nothing is chosen for "made for children": the user has to say. Escape and X
+    send nothing; Enter is Cancel."""
+
+    def __init__(self, parent, count, connected, start, taken):
+        import clips_upload
+        parent = parent.winfo_toplevel()
+        super().__init__(parent, bg=BG)
+        self.withdraw()
+        self.title("Upload to YouTube")
+        self.transient(parent)
+        dark_title(self)
+        self.up, self.count, self.taken, self.answer = clips_upload, count, taken, None
+        body = ttk.Frame(self, padding=18)
+        body.pack(fill="both", expand=True)
+        ttk.Label(body, text="%d approved clip%s to upload as Shorts. Each goes up private, and YouTube makes it public "
+                  "at its time, even if this computer is off." % (count, "" if count == 1 else "s"), wraplength=440,
+                  justify="left").grid(row=0, column=0, columnspan=4, sticky="w", pady=(0, 10))
+        self.every = tk.StringVar(self, "4")
+        self.day = tk.StringVar(self, start.strftime("%Y-%m-%d"))
+        self.hour = tk.StringVar(self, start.strftime("%H:%M"))
+        ttk.Label(body, text="Hours between posts").grid(row=1, column=0, sticky="w")
+        ttk.Combobox(body, textvariable=self.every, values=["4", "6", "8", "12", "24"], state="readonly", width=4).grid(
+            row=1, column=1, sticky="w", pady=2)
+        ttk.Label(body, text="Starting").grid(row=2, column=0, sticky="w", padx=(0, 8))
+        ttk.Entry(body, textvariable=self.day, width=12).grid(row=2, column=1, sticky="w", pady=2)
+        ttk.Entry(body, textvariable=self.hour, width=7).grid(row=2, column=2, sticky="w", padx=(6, 0))
+        ttk.Label(body, text="Made for children?").grid(row=3, column=0, sticky="w", pady=(8, 0))
+        self.kids = tk.StringVar(self, "")
+        self.kids_box = ttk.Combobox(body, textvariable=self.kids, values=["No", "Yes"], state="readonly", width=4)
+        self.kids_box.grid(row=3, column=1, sticky="w", pady=(8, 0))
+        self.when = tk.StringVar(self)
+        ttk.Label(body, textvariable=self.when, style="Status.TLabel", wraplength=440, justify="left").grid(
+            row=4, column=0, columnspan=4, sticky="w", pady=(10, 0))
+        row = ttk.Frame(self, padding=(18, 0, 18, 14))
+        row.pack(fill="x")
+        self.cancel_btn = ttk.Button(row, text="Cancel", style="Accent.TButton", command=self.destroy)
+        self.cancel_btn.pack(side="right", padx=(8, 0))
+        self.send_btn = ttk.Button(row, text="Upload" if connected else "Connect channel and upload", command=self.send)
+        self.send_btn.pack(side="right", padx=(8, 0))
+        self.other_btn = ttk.Button(row, text="Use another channel", command=lambda: self.send(True))
+        if connected:
+            self.other_btn.pack(side="left")
+        for var in (self.every, self.day, self.hour, self.kids):
+            var.trace_add("write", lambda *a: self.show())
+        self.protocol("WM_DELETE_WINDOW", self.destroy)
+        self.bind("<Escape>", lambda e: self.destroy())
+        self.bind("<Return>", lambda e: self.cancel_btn.invoke())
+        self.show()
+        self.update_idletasks()
+        w, h = self.winfo_reqwidth(), self.winfo_reqheight()
+        self.geometry("+%d+%d" % (max(0, parent.winfo_rootx() + (parent.winfo_width() - w) // 2),
+                                  max(0, parent.winfo_rooty() + (parent.winfo_height() - h) // 2)))
+        self.deiconify()
+        self.cancel_btn.focus_set()
+
+    def times(self):
+        """The publish times as set, or None."""
+        try:
+            start = datetime.datetime.strptime(self.day.get().strip() + " " + self.hour.get().strip(), "%Y-%m-%d %H:%M")
+        except ValueError:
+            return None
+        return self.up.slots(start.astimezone(), int(self.every.get()), self.count, self.taken)
+
+    def show(self):
+        times = self.times()
+        if not times:
+            self.when.set("Write the start like 2026-12-20 and 14:00.")
+        else:
+            self.when.set("First one %s, last one %s." % tuple(t.strftime("%b %d %H:%M") for t in (times[0], times[-1])))
+        self.send_btn.state(["!disabled"] if times and self.kids.get() else ["disabled"])
+
+    def send(self, again=False):
+        times = self.times()
+        if times and self.kids.get():
+            self.answer = (times, self.kids.get() == "Yes", again)
+            self.destroy()
 
     def wait(self):
         self.grab_set()
@@ -396,6 +482,7 @@ class ClipsWindow:
         self.adjust_btn = ttk.Button(foot, text="Adjust...", command=self.adjust)
         self.adjust_btn.pack(side="left", padx=(8, 0))
         self.folder_btn = ttk.Button(foot, text="Open folder", command=self.open_folder)
+        self.upload_btn = ttk.Button(foot, text="Upload...", style="Accent.TButton", command=self.upload)    # with a list of clips
         self.folder_btn.pack(side="left", padx=(8, 0))
         extra = self.foot_extra = ttk.Frame(foot)          # shown by More options
         ttk.Label(extra, text="Suggestions").pack(side="left", padx=(8, 4))
@@ -512,8 +599,79 @@ class ClipsWindow:
                 self.ticked.add(rank)
             self.tree.insert("", "end", iid=str(rank), values=(
                 TICK if rank in self.ticked else UNTICK, rank, clock(start), clock(end), "%.2f" % score,
-                os.path.basename(path), sug[-1]["why"]))
+                self.saved_as(folder, path), sug[-1]["why"]))
         self.saved_in = self.listed[0] if len(self.listed) == 1 else os.path.dirname(self.listed[0])
+
+    def saved_as(self, folder, path):
+        """The clip's file name, or when it goes up once it has been uploaded."""
+        import clips_upload
+        sent = clips_upload.read_uploaded(folder).get(os.path.basename(path))
+        if not sent:
+            return os.path.basename(path)
+        return "posts " + datetime.datetime.fromisoformat(sent["publish_at"]).strftime("%b %d %H:%M")
+
+    # ---- uploading the approved ones ----
+    def waiting_to_go(self):
+        """(approved clips not yet uploaded as [(file, title)], publish times already taken)"""
+        import clips_upload
+        clips, taken = [], []
+        for folder in self.listed:
+            sent = clips_upload.read_uploaded(folder)
+            taken += [datetime.datetime.fromisoformat(v["publish_at"]) for v in sent.values()]
+            title = read_clip_report(folder)[0]
+            for c in self.data[4]:
+                name = os.path.basename(self.saved[c["rank"]])
+                if c["folder"] == folder and c["rank"] in self.ticked and name not in sent:
+                    number = name.rsplit("-", 1)[-1].split(".")[0]
+                    clips.append((self.saved[c["rank"]], "%s #%s" % (title[:90], number)))
+        return clips, taken
+
+    def upload(self):
+        import clips_upload                 # only now is any upload code loaded
+        if not (self.review_only and self.data) or self.busy:
+            return
+        clips, taken = self.waiting_to_go()
+        if not clips:
+            return tell(self.root, "Upload", "Every approved clip has already been uploaded.")
+        start = datetime.datetime.now().replace(minute=0, second=0, microsecond=0) + datetime.timedelta(hours=1)
+        connected = clips_upload.kept()
+        got = UploadBox(self.root, len(clips), bool(connected), start, taken).wait()
+        if not got:
+            return
+        times, kids, again = got
+        client = None
+        if again or not connected:
+            client = {k: connected[k] for k in ("client_id", "client_secret")} if connected else self.ask_client()
+            if not client:
+                return
+
+        def upload_job(clips, times, kids, client):
+            if client:
+                self.q.put(("step", (0, 1, "Sign in on the Google page that just opened in your browser")))
+                clips_upload.keep(clips_upload.connect(client, self.cancel))
+            return clips_upload.send_all(clips, times, kids, self.cancel, lambda *a: self.q.put(("step", a)))
+        gc.collect()        # the closed boxes go now, on this thread: Tk dislikes being tidied from the worker
+        self.status.set("Uploading...")
+        self._start(upload_job, clips, times, kids, client)
+
+    def ask_client(self):
+        import clips_upload
+        if not ask(self.root, "Connect your channel", "The first time, choose the client file you downloaded from Google's "
+                   "developer console (Desktop app, a .json file). Then you sign in on Google's page. Clips never sees your "
+                   "password.", yes="Choose the file"):
+            return None
+        path = filedialog.askopenfilename(parent=self.root, filetypes=[("Client file", "*.json")])
+        if not path:
+            return None
+        try:
+            return clips_upload.read_client(path)
+        except core.ClipsError as e:
+            tell(self.root, "Connect your channel", str(e))
+            return None
+
+    def uploaded_marks(self):
+        for c in (self.data[4] if self.review_only and self.data else []):
+            self.tree.set(str(c["rank"]), "saved", self.saved_as(c["folder"], self.saved[c["rank"]]))
 
     def save_approved(self, folder):
         names = [os.path.basename(self.saved[c["rank"]]) for c in self.data[4]
@@ -753,6 +911,13 @@ class ClipsWindow:
         self.watch_btn.state(["!disabled"] if not busy and self.data and self.tree.selection() else ["disabled"])
         self.adjust_btn.state(["!disabled"] if not busy and self.data and self.tree.selection() else ["disabled"])
         self.folder_btn.state(["!disabled"] if self.saved_in else ["disabled"])
+        if self.review_only and self.data:          # a list of finished clips: cutting gives way to uploading
+            self.cut_btn.pack_forget()
+            self.upload_btn.pack(side="left", padx=(8, 0), after=self.suggest_btn)
+            self.upload_btn.state(["!disabled"] if not busy and self.ticked else ["disabled"])
+        else:
+            self.upload_btn.pack_forget()
+            self.cut_btn.pack(side="left", padx=8, after=self.suggest_btn)
         # greyed buttons alone looked like missing ones: say what is going on, in the middle of the window
         self.suggest_btn.configure(text="Working..." if busy else "Suggest clips")
         if busy:
@@ -788,6 +953,7 @@ class ClipsWindow:
         if kind == "error":
             log("error: " + value)
             self.status.set(value)
+            self.uploaded_marks()           # some may have gone up before it stopped
             if value != "Cancelled.":
                 tell(self.root, "Clips", value)
         elif kind in ("check_job", "get_job"):
@@ -797,6 +963,10 @@ class ClipsWindow:
                 self.offer_update(*value)
             else:
                 self.install_update(value)
+        elif kind == "upload_job":
+            self.uploaded_marks()
+            self.status.set("%d clip%s uploaded and scheduled. You can change the times in YouTube Studio."
+                            % (value, "" if value == 1 else "s"))
         elif kind == "trim_job":
             rank, dst, trim, start, end = value
             c = self.data[4][rank - 1]
@@ -964,6 +1134,7 @@ class ClipsWindow:
         if self.review_only:
             if self.save_approved(self.data[4][rank - 1]["folder"]):
                 self.status.set("%d approved." % len(self.ticked))
+            self._busy(False)
         else:
             self.status.set("%d ticked." % len(self.ticked))
 
