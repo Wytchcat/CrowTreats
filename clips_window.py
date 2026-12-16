@@ -201,7 +201,7 @@ class ClipsWindow:
         left, top, right, bottom = work_area(root)
         root.minsize(760, 560)
         # inside the screen above the taskbar, title bar included, so the bottom lines are never hidden
-        root.geometry("%dx%d+%d+%d" % (min(980, right - left), min(640, bottom - top - 40),
+        root.geometry("%dx%d+%d+%d" % (min(980, right - left), min(780, bottom - top - 40),
                                        left + max(0, (right - left - 996) // 2), top))
         apply_theme(root)
         dark_title(root)
@@ -328,7 +328,7 @@ class ClipsWindow:
         line = ttk.Label(main, textvariable=self.status, style="Status.TLabel", justify="left")
         line.grid(row=6, column=0, sticky="ew")
         line.bind("<Configure>", lambda e: line.configure(wraplength=e.width))
-        self.set_more(False)
+        self.set_more(True)          # everything shows until it has been walked through; Fewer options is the simple view
 
     def set_more(self, more):
         """The simple view has only what is needed to get clips; More options shows the rest."""

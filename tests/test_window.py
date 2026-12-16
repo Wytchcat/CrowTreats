@@ -162,16 +162,13 @@ def child():
     pump()
     idle = lambda: w.worker is not None and not w.worker.is_alive() and w.q.empty() and not w.busy
     shown = lambda: [bool(x.winfo_ismapped()) for x in [w.shared, w.foot_extra] + w.extras]
-    check("the window starts simple: the rest waits behind More options",
-          not any(shown()) and "score" not in w.tree.cget("displaycolumns"), shown())
+    check("the window starts with everything showing", all(shown()) and w.more_btn.cget("text") == "Fewer options", shown())
     w.more_btn.invoke()
     pump(seconds=0.3)
-    check("More options shows it", all(shown()) and w.more_btn.cget("text") == "Fewer options", shown())
+    check("Fewer options leaves only what is needed", not any(shown()) and "score" not in w.tree.cget("displaycolumns"), shown())
     w.more_btn.invoke()
     pump(seconds=0.3)
-    check("and Fewer options hides it again", not any(shown()), shown())
-    w.more_btn.invoke()                 # the checks below use everything
-    pump(seconds=0.3)
+    check("and More options brings it all back", all(shown()), shown())
     area = cw.work_area(root)
     bottom = root.winfo_rooty() + root.winfo_height()
     check("opens inside the screen above the taskbar", area[1] <= root.winfo_rooty() and bottom <= area[3], (bottom, area))
