@@ -189,7 +189,7 @@ class ClipsWindow:
         left, top, right, bottom = work_area(root)
         root.minsize(760, 560)
         # inside the screen above the taskbar, title bar included, so the bottom lines are never hidden
-        root.geometry("%dx%d+%d+%d" % (min(980, right - left), min(700, bottom - top - 40),
+        root.geometry("%dx%d+%d+%d" % (min(980, right - left), min(780, bottom - top - 40),
                                        left + max(0, (right - left - 996) // 2), top))
         apply_theme(root)
         dark_title(root)
@@ -199,7 +199,42 @@ class ClipsWindow:
         root.after(100, self._poll)
 
     # ---- layout ----
+    def _build_settings(self):
+        """How clips are chosen and shaped. Above the tabs, because both a video file and a YouTube link use them."""
+        shared = ttk.Frame(self.root, padding=(18, 10, 18, 2))
+        shared.pack(fill="x")
+        opts = ttk.Frame(shared)
+        opts.pack(fill="x")
+        self.preset = tk.StringVar(self.root, core.DEFAULT_PRESET)
+        self.reframe = tk.StringVar(self.root, "blur")
+        self.min_len, self.max_len, self.count = (tk.StringVar(self.root, v) for v in ("20", "60", "20"))
+        self.spread, self.overwrite = tk.BooleanVar(self.root), tk.BooleanVar(self.root)
+        ttk.Label(opts, text="Preset").pack(side="left")
+        box = ttk.Combobox(opts, textvariable=self.preset, values=list(core.PRESETS), state="readonly", width=15)
+        box.pack(side="left", padx=(6, 14))
+        box.bind("<<ComboboxSelected>>", lambda e: self.use_preset())
+        for label, var in (("Shortest (s)", self.min_len), ("Longest (s)", self.max_len)):
+            ttk.Label(opts, text=label).pack(side="left")
+            ttk.Spinbox(opts, textvariable=var, from_=1, to=600, width=5).pack(side="left", padx=(6, 14))
+        ttk.Label(opts, text="Shape").pack(side="left", padx=(0, 6))
+        ttk.Combobox(opts, textvariable=self.reframe, values=["blur", "crop", "stack"], state="readonly", width=6).pack(
+            side="left", padx=(0, 14))
+        ttk.Checkbutton(opts, text="Spread over the video", variable=self.spread).pack(side="left")
+
+        wf = ttk.Frame(shared, padding=(0, 6, 0, 0))
+        wf.pack(fill="x")
+        ttk.Label(wf, text="Weights (0 = off)", style="Dim.TLabel").grid(row=0, column=0, rowspan=2, sticky="w", padx=(0, 8))
+        self.weights = {}
+        for i, name in enumerate(SIGNALS):
+            self.weights[name] = tk.StringVar(self.root)
+            ttk.Label(wf, text=name.capitalize()).grid(row=0, column=i + 1, sticky="w")
+            ttk.Spinbox(wf, textvariable=self.weights[name], from_=0, to=10, increment=0.5, width=6).grid(
+                row=1, column=i + 1, sticky="w", padx=(0, 8))
+        ttk.Button(wf, text="Load weights...", command=self.load_weights).grid(row=1, column=len(SIGNALS) + 1)
+        self.use_preset()
+
     def _build(self):
+        self._build_settings()
         self.book = ttk.Notebook(self.root)
         self.book.pack(fill="both", expand=True, padx=6, pady=6)
         main = self.maintab = ttk.Frame(self.book, padding=12)
@@ -226,33 +261,6 @@ class ClipsWindow:
             ttk.Button(files, text="Choose...", command=lambda k=key, t=types: self.choose(k, t)).grid(
                 row=r, column=2, padx=(8, 0), pady=2)
         ttk.Button(files, text="About", command=self.about).grid(row=len(rows) - 1, column=3, sticky="ew", padx=(8, 0), pady=2)
-
-        opts = ttk.Frame(main, padding=(0, 8, 0, 0))
-        opts.grid(row=1, column=0, sticky="ew")
-        self.preset = tk.StringVar(self.root, core.DEFAULT_PRESET)
-        self.reframe = tk.StringVar(self.root, "blur")
-        self.min_len, self.max_len, self.count = (tk.StringVar(self.root, v) for v in ("20", "60", "20"))
-        self.spread, self.overwrite = tk.BooleanVar(self.root), tk.BooleanVar(self.root)
-        ttk.Label(opts, text="Preset").pack(side="left")
-        box = ttk.Combobox(opts, textvariable=self.preset, values=list(core.PRESETS), state="readonly", width=15)
-        box.pack(side="left", padx=(6, 14))
-        box.bind("<<ComboboxSelected>>", lambda e: self.use_preset())
-        for label, var in (("Shortest (s)", self.min_len), ("Longest (s)", self.max_len), ("Suggestions", self.count)):
-            ttk.Label(opts, text=label).pack(side="left")
-            ttk.Spinbox(opts, textvariable=var, from_=1, to=600, width=5).pack(side="left", padx=(6, 14))
-        ttk.Checkbutton(opts, text="Spread over the video", variable=self.spread).pack(side="left")
-
-        wf = ttk.Frame(main, padding=(0, 6, 0, 8))
-        wf.grid(row=2, column=0, sticky="ew")
-        ttk.Label(wf, text="Weights (0 = off)", style="Dim.TLabel").grid(row=0, column=0, rowspan=2, sticky="w", padx=(0, 8))
-        self.weights = {}
-        for i, name in enumerate(SIGNALS):
-            self.weights[name] = tk.StringVar(self.root)
-            ttk.Label(wf, text=name.capitalize()).grid(row=0, column=i + 1, sticky="w")
-            ttk.Spinbox(wf, textvariable=self.weights[name], from_=0, to=10, increment=0.5, width=6).grid(
-                row=1, column=i + 1, sticky="w", padx=(0, 8))
-        ttk.Button(wf, text="Load weights...", command=self.load_weights).grid(row=1, column=len(SIGNALS) + 1)
-        self.use_preset()
 
         table = ttk.Frame(main)
         table.grid(row=3, column=0, sticky="nsew")
@@ -286,8 +294,8 @@ class ClipsWindow:
         self.watch_btn.pack(side="left", padx=(20, 0))
         self.folder_btn = ttk.Button(foot, text="Open folder", command=self.open_folder)
         self.folder_btn.pack(side="left", padx=8)
-        ttk.Label(foot, text="Shape").pack(side="left", padx=(20, 6))
-        ttk.Combobox(foot, textvariable=self.reframe, values=["blur", "crop", "stack"], state="readonly", width=6).pack(side="left")
+        ttk.Label(foot, text="Suggestions").pack(side="left", padx=(20, 6))
+        ttk.Spinbox(foot, textvariable=self.count, from_=1, to=600, width=5).pack(side="left")
         ttk.Checkbutton(foot, text="Replace old clips", variable=self.overwrite).pack(side="left", padx=14)
 
         self.progress = ttk.Progressbar(main, mode="determinate", maximum=1)

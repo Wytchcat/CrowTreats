@@ -46,7 +46,7 @@ class YouTubePanel(ttk.Frame):
         ttk.Label(main, text="Save in").grid(row=1, column=0, sticky="w")
         ttk.Entry(main, textvariable=self.folder).grid(row=1, column=1, sticky="ew", pady=2)
         ttk.Button(main, text="Choose...", command=self.choose).grid(row=1, column=2, padx=(8, 0))
-        ttk.Label(main, text=yt.NOTE, style="Dim.TLabel", wraplength=580, justify="left").grid(
+        ttk.Label(main, text=yt.NOTE, style="Dim.TLabel", wraplength=900, justify="left").grid(
             row=2, column=0, columnspan=3, sticky="w", pady=6)
         who = ttk.Frame(main)
         who.grid(row=3, column=0, columnspan=3, sticky="ew", pady=(0, 6))
@@ -57,9 +57,9 @@ class YouTubePanel(ttk.Frame):
         self.sign_box.pack(side="left")
         self.studio_btn = ttk.Button(who, text="My videos in YouTube Studio...", command=self.studio)
         self.studio_btn.pack(side="right")
-        self.sign_note = ttk.Label(main, text="", style="Dim.TLabel", wraplength=580, justify="left")
+        self.sign_note = ttk.Label(main, text="", style="Dim.TLabel", wraplength=900, justify="left")
         self.sign_box.bind("<<ComboboxSelected>>", lambda e: self.signed())
-        self.tree = ttk.Treeview(main, columns=("tick", "length", "title"), show="headings", height=8)
+        self.tree = ttk.Treeview(main, columns=("tick", "length", "title"), show="headings", height=4)
         for col, head, width in (("tick", "Get", 66), ("length", "Length", 80), ("title", "Video", 420)):
             self.tree.heading(col, text=head, command=self.toggle_all if col == "tick" else "")
             self.tree.column(col, width=width, stretch=col == "title", anchor="w" if col == "title" else "center")
@@ -94,7 +94,7 @@ class YouTubePanel(ttk.Frame):
         self.update_btn = ttk.Button(foot, text="Update yt-dlp", command=lambda: self.start(self.update_job))
         self.update_btn.pack(side="right")
         self.status = tk.StringVar(self, "Paste a video, playlist or channel link, then press Get.")
-        ttk.Label(main, textvariable=self.status, style="Status.TLabel", wraplength=580, justify="left").grid(
+        ttk.Label(main, textvariable=self.status, style="Status.TLabel", wraplength=900, justify="left").grid(
             row=6, column=0, columnspan=3, sticky="w", pady=(6, 0))
         just = ttk.Frame(main, padding=(0, 6, 0, 0))
         just.grid(row=9, column=0, columnspan=3, sticky="w")
