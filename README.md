@@ -1,6 +1,6 @@
 # Clips tool (no AI)
 
-Cuts a long local video into short vertical (9:16) clips. No AI model. The clip cutting is fully offline; only the optional "Get from YouTube..." button uses the internet. It never posts anything and never touches the original video.
+Cuts a long local video into short vertical (9:16) clips. No AI model. The clip cutting is fully offline; only the optional **From YouTube** tab uses the internet. It never posts anything and never touches the original video.
 
     Clips.pyw                                        # double-click: opens the window, no console
     python clips_window.py                          # the window: pick a video, Suggest clips, Watch, tick, Cut ticked
@@ -78,7 +78,7 @@ Tap **Update yt-dlp**. YouTube changes often, and that is the part that fetches 
    for you only; no administrator is needed and nothing else on the PC changes. If the download fails, check the
    internet and press **Retry**.
 4. Open **Clips (no AI)** from the desktop icon or the Start menu.
-5. Press **Get from YouTube...** and paste a video link, or choose a video file already on the PC.
+5. Open the **From YouTube** tab and paste a video link, or choose a video file already on the PC.
 6. Press **Suggest clips**, press **Watch** to preview, tick the clips you want, then press **Cut ticked**. The clips are
    saved in a `clips` folder beside the video, and the folder opens when they are done.
 7. To remove it: Windows Settings, Apps, **Clips (no AI)**, Uninstall.
@@ -88,7 +88,7 @@ Only fetch videos you own or have permission to use. A 2-hour 4K video takes abo
 
 ## Getting videos from YouTube
 
-Cutting never uses the internet. Get a copy of the video first, either with the "Get from YouTube..." button (below) or:
+Cutting never uses the internet. Get a copy of the video first, either with the **From YouTube** tab (below) or:
 - The video's owner, signed in: YouTube Studio's Download (720p or 360p), or Google Takeout (takeout.google.com,
   YouTube, videos) for many at once. Check the quality on one first.
 - Subtitle files can be downloaded from YouTube Studio. YouTube's automatic captions are made by speech AI, so decide
@@ -97,7 +97,7 @@ Cutting never uses the internet. Get a copy of the video first, either with the 
 Shape: `blur` (the whole picture over a blurred copy), `crop` (the middle), or `stack` for two people side by side:
 left half on top, right half below. It is your choice per run; nothing looks for faces.
 
-**YouTube.** "Get from YouTube..." fetches one video (or the ticked videos of a playlist or channel list) with yt-dlp,
+**YouTube.** The **From YouTube** tab fetches one video (or the ticked videos of a playlist or channel list) with yt-dlp,
 and only the subtitles the creator uploaded. On the command line, give a video link in
 place of the file. Only fetch videos you own or have permission to use; YouTube's terms restrict downloading
 otherwise. `clips_youtube.py` is the only file that uses the network. yt-dlp is looked for in `CLIPS_YTDLP`, beside
@@ -105,7 +105,7 @@ the installed app, in `Documents\yt-dlp`, then on PATH.
 
 ### Clips without downloading the whole video
 
-In **Get from YouTube**, **Only fetch the clips** is ticked to start with. Paste a link (or list a channel and tick
+In **From YouTube**, **Only fetch the clips** is ticked to start with. Paste a link (or list a channel and tick
 videos), set how many clips, and press **Get**. The tool fetches the video's sound to choose the moments, then only
 those stretches of the picture, in up to 1080p. For a 2-hour stream that is about 100 MB plus the clips, instead of
 about 850 MB.
@@ -116,7 +116,7 @@ To look through suggestions yourself, or for a stream that is still live, untick
 
 ### Many videos at once
 
-1. In **Get from YouTube**, paste your channel link (like `youtube.com/@yourname`) and pick **Live streams** beside it
+1. In **From YouTube**, paste your channel link (like `youtube.com/@yourname`) and pick **Live streams** beside it
    (or Videos, or Shorts), then press **Get**.
 2. Type numbers, for example 1 to 10 (1 is the newest), or dates like 2026-11-01 to 2026-11-30, and press **Tick them**.
    You can also tick by hand. Finding dates looks up some videos one by one, so it takes a little while.
@@ -141,7 +141,7 @@ Paste the stream's link and press **Get**.
 ### Signing in (members-only, private or age-restricted videos)
 
 Public and unlisted videos need no sign-in, so leave it at **Not signed in**. Otherwise:
-1. In the Get from YouTube window, choose **Google Chrome** or **Opera** under **Sign in to YouTube**.
+1. On the **From YouTube** tab, choose **Google Chrome** or **Opera** under **Sign in to YouTube**.
 2. Paste the link and press **Get**. A separate, empty browser window opens: sign in to YouTube there. It closes by
    itself once you are signed in.
 3. Fetch one video at a time.
