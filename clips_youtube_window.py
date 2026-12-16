@@ -63,6 +63,10 @@ class YouTubePanel(ttk.Frame):
         self.use_btn = ttk.Button(who, text="Use this channel", style="Accent.TButton", command=self.use_channel)
         self.studio_btn = ttk.Button(who, text="My videos in YouTube Studio...", command=self.studio)
         self.studio_btn.pack(side="right")
+        self.linking = None                     # the Event of a channel connection that is waiting on Google's page
+        self.link_btn = ttk.Button(who, command=self.connect_upload)
+        self.link_btn.pack(side="right", padx=(0, 8))
+        self.link_label()
         self.sign_note = ttk.Label(main, text="", style="Dim.TLabel", wraplength=900, justify="left")
         self.sign_box.bind("<<ComboboxSelected>>", lambda e: self.signed())
         self.tree = ttk.Treeview(main, columns=("tick", "length", "title"), show="headings", height=4)
@@ -149,6 +153,35 @@ class YouTubePanel(ttk.Frame):
         finally:
             if not keep:
                 self.cookies = None
+
+    def link_label(self):
+        """The upload connection button says whether the channel is connected."""
+        import clips_upload
+        self.link_btn.configure(text="YouTube connected for uploads (change)" if clips_upload.kept()
+                                else "Connect YouTube for uploads...", state="normal")
+
+    def connect_upload(self):
+        """Connect the channel for uploading now, while choosing what to download (it works in the background)."""
+        import clips_upload
+        if self.linking is not None:
+            return
+        kept = clips_upload.kept()
+        client = {k: kept[k] for k in ("client_id", "client_secret")} if kept else self.main.ask_client()
+        if not client:
+            return
+        self.linking = cancel = threading.Event()
+        self.link_btn.configure(text="Waiting for Google's page...", state="disabled")
+
+        def run():
+            try:
+                clips_upload.keep(clips_upload.connect(client, cancel))
+                self.q.put(("linked", None))
+            except core.ClipsError as e:
+                self.q.put(("linkfail", str(e)))
+            except Exception as e:
+                log("connect: %r" % (e,))
+                self.q.put(("linkfail", "The channel could not be connected."))
+        threading.Thread(target=run, daemon=True).start()
 
     def use_channel(self):
         self.picked.set()
@@ -448,6 +481,13 @@ class YouTubePanel(ttk.Frame):
             what, value = self.q.get()
             if what == "step":
                 self.status.set(value)
+            elif what == "linked":
+                self.linking = None
+                self.link_label()
+            elif what == "linkfail":
+                self.linking = None
+                self.link_label()
+                tell(self, "YouTube", value)
             elif what == "signed":
                 if self.busy and not self.picked.is_set():
                     self.use_btn.pack(side="left", padx=(8, 0))
