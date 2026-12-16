@@ -108,7 +108,7 @@ class YouTubePanel(ttk.Frame):
         ttk.Spinbox(just, textvariable=self.only_n, from_=1, to=20, width=4).pack(side="left", padx=6)
         ttk.Label(just, text="of each").pack(side="left")
         self.review = tk.BooleanVar(self, True)
-        review = ttk.Checkbutton(main, text="Afterwards, list the clips on the first tab, to watch and choose from",
+        review = ttk.Checkbutton(main, text="Afterwards, list the clips to watch and choose from",
                                  variable=self.review)
         review.grid(row=10, column=0, columnspan=3, sticky="w", pady=(2, 0))
         self.extras.append(review)
@@ -513,7 +513,7 @@ class YouTubePanel(ttk.Frame):
             count, folder, warnings = value
             for w in warnings:
                 log(w)
-            text = "Saved %d video%s in %s. The last one is filled in on the first tab." % (
+            text = "Saved %d video%s in %s. The last one is filled in under A video on this computer." % (
                 count, "" if count == 1 else "s", folder)
             clips, failed = self.summary or (None, [])
             self.summary = None

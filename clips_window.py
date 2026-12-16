@@ -254,10 +254,10 @@ class ClipsWindow:
         self._build_settings()
         self.book = ttk.Notebook(self.root)
         self.book.pack(fill="both", expand=True, padx=6, pady=6)
+        self.ytab = ttk.Frame(self.book, padding=12)          # first, and the one that opens
+        self.book.add(self.ytab, text="From YouTube")
         main = self.maintab = ttk.Frame(self.book, padding=12)
         self.book.add(main, text="A video on this computer")
-        self.ytab = ttk.Frame(self.book, padding=12)
-        self.book.add(self.ytab, text="From YouTube")
         self.book.bind("<<NotebookTabChanged>>", lambda e: self.book.select() == str(self.ytab) and self.build_panel())
         main.columnconfigure(0, weight=1)
         main.rowconfigure(3, weight=1)
@@ -329,6 +329,7 @@ class ClipsWindow:
         line.grid(row=6, column=0, sticky="ew")
         line.bind("<Configure>", lambda e: line.configure(wraplength=e.width))
         self.set_more(True)          # everything shows until it has been walked through; Fewer options is the simple view
+        self.build_panel()
 
     def set_more(self, more):
         """The simple view has only what is needed to get clips; More options shows the rest."""
