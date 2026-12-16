@@ -161,6 +161,17 @@ def child():
     root.report_callback_exception = lambda *a: errors.append(a[1])
     pump()
     idle = lambda: w.worker is not None and not w.worker.is_alive() and w.q.empty() and not w.busy
+    shown = lambda: [bool(x.winfo_ismapped()) for x in [w.shared, w.foot_extra] + w.extras]
+    check("the window starts simple: the rest waits behind More options",
+          not any(shown()) and "score" not in w.tree.cget("displaycolumns"), shown())
+    w.more_btn.invoke()
+    pump(seconds=0.3)
+    check("More options shows it", all(shown()) and w.more_btn.cget("text") == "Fewer options", shown())
+    w.more_btn.invoke()
+    pump(seconds=0.3)
+    check("and Fewer options hides it again", not any(shown()), shown())
+    w.more_btn.invoke()                 # the checks below use everything
+    pump(seconds=0.3)
     area = cw.work_area(root)
     bottom = root.winfo_rooty() + root.winfo_height()
     check("opens inside the screen above the taskbar", area[1] <= root.winfo_rooty() and bottom <= area[3], (bottom, area))
@@ -455,6 +466,9 @@ def child():
         bx.update()
         bx.buttons[1].focus_force()
         bx.update()
+        off = (bx.winfo_rootx() + bx.winfo_width() / 2 - root.winfo_rootx() - root.winfo_width() / 2,
+               bx.winfo_rooty() + bx.winfo_height() / 2 - root.winfo_rooty() - root.winfo_height() / 2)
+        check("pop-up: %s opens in the middle of the window" % label, abs(off[0]) < 30 and abs(off[1]) < 60, off)
         root.after(50, lambda bx=bx, act=act: act(bx))
         root.after(3000, lambda bx=bx: bx.winfo_exists() and bx.close("timed out"))
         check("pop-up: %s answers %s" % (label, "Yes" if want else "No"), real_wait(bx) is want, bx.answer)
@@ -475,6 +489,14 @@ def child():
         pump(idle, 10)
         pump(seconds=1)
         shot(root, os.path.join(shots, "window.png"))
+        w.set_more(False)
+        root.geometry("980x640")
+        pump(seconds=1)
+        shot(root, os.path.join(shots, "simple.png"))
+        w.book.select(w.ytab)
+        pump(seconds=1)
+        shot(root, os.path.join(shots, "simple-youtube.png"))
+        w.book.select(w.maintab)
         bx = cw.ThemedBox(root, "Replace clips?", "2 clip file(s) in that folder will be replaced. Replace them?",
                           ("Replace", "Keep them"), default=1)
         pump(seconds=1)

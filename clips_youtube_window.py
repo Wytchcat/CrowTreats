@@ -43,9 +43,13 @@ class YouTubePanel(ttk.Frame):
         tabs = ttk.Combobox(main, textvariable=self.tab, values=list(TAB_NAMES), state="readonly", width=12)
         tabs.grid(row=0, column=2, padx=(8, 0))
         tabs.bind("<<ComboboxSelected>>", lambda e: self.clear_list())
-        ttk.Label(main, text="Save in").grid(row=1, column=0, sticky="w")
-        ttk.Entry(main, textvariable=self.folder).grid(row=1, column=1, sticky="ew", pady=2)
-        ttk.Button(main, text="Choose...", command=self.choose).grid(row=1, column=2, padx=(8, 0))
+        save = ttk.Label(main, text="Save in")
+        save.grid(row=1, column=0, sticky="w")
+        where = ttk.Entry(main, textvariable=self.folder)
+        where.grid(row=1, column=1, sticky="ew", pady=2)
+        pick = ttk.Button(main, text="Choose...", command=self.choose)
+        pick.grid(row=1, column=2, padx=(8, 0))
+        self.extras = [save, where, pick]           # grid widgets that More options shows
         ttk.Label(main, text=yt.NOTE, style="Dim.TLabel", wraplength=900, justify="left").grid(
             row=2, column=0, columnspan=3, sticky="w", pady=6)
         who = ttk.Frame(main)
@@ -89,10 +93,11 @@ class YouTubePanel(ttk.Frame):
         self.cancel_btn = ttk.Button(foot, text="Cancel", command=self.cancel_now, state="disabled")
         self.cancel_btn.pack(side="left", padx=8)
         self.sofar_btn = ttk.Button(foot, text="Use what's recorded so far", command=self.so_far)
-        ttk.Label(foot, text="Quality").pack(side="left", padx=(12, 6))
-        ttk.Combobox(foot, textvariable=self.quality, values=list(yt.QUALITY), state="readonly", width=7).pack(side="left")
-        self.update_btn = ttk.Button(foot, text="Update yt-dlp", command=lambda: self.start(self.update_job))
-        self.update_btn.pack(side="right")
+        extra = self.foot_extra = ttk.Frame(foot)
+        ttk.Label(extra, text="Quality").pack(side="left", padx=(12, 6))
+        ttk.Combobox(extra, textvariable=self.quality, values=list(yt.QUALITY), state="readonly", width=7).pack(side="left")
+        self.update_btn = ttk.Button(extra, text="Update yt-dlp", command=lambda: self.start(self.update_job))
+        self.update_btn.pack(side="left", padx=(12, 0))
         self.status = tk.StringVar(self, "Paste a video, playlist or channel link, then press Get.")
         ttk.Label(main, textvariable=self.status, style="Status.TLabel", wraplength=900, justify="left").grid(
             row=6, column=0, columnspan=3, sticky="w", pady=(6, 0))
@@ -106,10 +111,20 @@ class YouTubePanel(ttk.Frame):
         review = ttk.Checkbutton(main, text="Afterwards, list the clips on the first tab, to watch and choose from",
                                  variable=self.review)
         review.grid(row=10, column=0, columnspan=3, sticky="w", pady=(2, 0))
+        self.extras.append(review)
+        self.set_more(False)
         entry.bind("<Return>", lambda e: self.go())
         entry.bind("<KeyRelease>", lambda e: e.keysym != "Return" and self.clear_list())
         entry.focus_set()
         self.after(150, self.poll)
+
+    def set_more(self, more):
+        for widget in self.extras:
+            widget.grid() if more else widget.grid_remove()
+        if more:
+            self.foot_extra.pack(side="left")
+        else:
+            self.foot_extra.pack_forget()
 
     def signed_job(self, browser, keep, work, *args):
         """Run work(cookie file, *args). Signed in: open the sign-in window first; keep the sign-in only when keep
