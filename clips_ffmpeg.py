@@ -362,6 +362,62 @@ def auto_clips(video, subs, outdir, n=5, *, preset=core.DEFAULT_PRESET, weights=
 
 CHUNK = 4 * 1024 * 1024
 MARGIN = 1.0        # seconds fetched either side of a clip
+SPARE = 15.0        # seconds kept either side on the PC, so a clip can be made longer or moved afterwards
+
+
+# ---- changing a clip afterwards ----
+def read_trims(folder):
+    """{clip file name: what it was cut from} for the clips in folder that kept spare footage."""
+    try:
+        with open(os.path.join(folder, "trim.json"), encoding="utf-8") as f:
+            got = json.load(f)
+        return got if isinstance(got, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def write_trim(folder, name, trim):
+    all_ = read_trims(folder)
+    all_[name] = trim
+    tmp = os.path.join(folder, "trim.json.new")
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(all_, f, indent=1)
+    os.replace(tmp, os.path.join(folder, "trim.json"))
+
+
+def keep_spare(piece, sound, begins, outdir, number):
+    """The fetched picture with its sound, as outdir/spare/spare-N.mp4. Its second 0 is begins. Returns its path."""
+    os.makedirs(os.path.join(outdir, "spare"), exist_ok=True)
+    dst = os.path.join(outdir, "spare", "spare-%d.mp4" % number)
+    rc, _, err = _run([find_ffmpeg(), "-nostdin", "-y", "-v", "error", "-i", piece, "-ss", "%.3f" % begins, "-i", sound,
+                       "-map", "0:v:0", "-map", "1:a:0", "-c", "copy", "-shortest", "-movflags", "+faststart", dst])
+    if rc != 0:
+        raise core.ClipsError("The spare footage could not be kept: %s" % err.strip()[-200:])
+    return dst
+
+
+def retrim(dst, trim, start, end, cancel=None):
+    """Cut the clip file dst again as start..end (seconds of the video). trim says what from: src, zero (the second
+    of the video at which src begins), last (the last second src holds), reframe, cues. Flashing is refused.
+    Returns the new (start, end)."""
+    src = trim["src"] if os.path.isabs(trim["src"]) else os.path.join(os.path.dirname(dst), trim["src"])
+    if not os.path.isfile(src):
+        raise core.ClipsError("The footage this clip was cut from is no longer there.")
+    zero = float(trim.get("zero", 0.0))
+    start, end = max(zero, float(start)), min(float(trim["last"]), float(end))
+    if end - start < 1.0:
+        raise core.ClipsError("A clip has to be at least one second long.")
+    rc, out, _ = _run([find_ffmpeg(), "-nostdin", "-v", "error", "-ss", "%.3f" % (start - zero), "-t", "%.3f" % (end - start),
+                       "-i", src, "-an", "-vf", "select='gt(scene,0.3)',metadata=print:file=-", "-f", "null", "-"], cancel)
+    if rc != 0:
+        raise core.ClipsError("That stretch could not be read.")
+    if core.flashes(parse_scenes(out)):
+        raise core.ClipsError("That stretch has flashing, so the clip was left as it was.")
+    cues = [(a - zero, b - zero, t) for a, b, t in trim.get("cues", [])]
+    number = int(re.search(r"(\d+)\.mp4$", dst).group(1))
+    cut_clips(src, os.path.dirname(dst), [{"start": start - zero, "end": end - zero}], cues=cues,
+              reframe=trim.get("reframe", "blur"), overwrite=True, cancel=cancel, first=number)
+    return start, end
 
 
 def _boxes(data):
@@ -441,7 +497,7 @@ def save_piece(read, opening, fragments, start, end, path, cancel=None):
 
 
 def link_clips(info, reader, outdir, n=5, *, preset=core.DEFAULT_PRESET, weights=None, min_len=20.0, max_len=60.0,
-               spread=False, reframe="blur", cancel=None, progress=None):
+               spread=False, reframe="blur", cancel=None, progress=None, spare=0.0):
     """Cut the best n clips of an online video. info is what yt-dlp says about it, with the picture and the sound chosen
     as two MP4 files; reader(one of those) gives its read function. Flashing stretches are passed over.
     Returns (files made, bytes fetched). progress(done, of, what)."""
@@ -483,7 +539,8 @@ def link_clips(info, reader, outdir, n=5, *, preset=core.DEFAULT_PRESET, weights
             number = len(made) + 1
             step(len(made), n, "Fetching clip %d of %d" % (number, min(n, len(wanted))))
             piece = os.path.join(work, "piece.mp4")
-            begins = save_piece(read, opening, fragments, c["start"] - MARGIN, c["end"] + MARGIN, piece, cancel)
+            extra = max(MARGIN, spare)
+            begins = save_piece(read, opening, fragments, c["start"] - extra, c["end"] + extra, piece, cancel)
             fetched += os.path.getsize(piece)
             rc, out, _ = _run([find_ffmpeg(), "-nostdin", "-v", "error", "-ss", "%.3f" % max(0.0, c["start"] - begins),
                                "-t", "%.3f" % (c["end"] - c["start"]), "-i", piece, "-an", "-vf",
@@ -496,6 +553,12 @@ def link_clips(info, reader, outdir, n=5, *, preset=core.DEFAULT_PRESET, weights
             step(len(made), n, "Cutting clip %d" % number)
             new, _ = cut_clips(piece, outdir, [c], cues=cues, reframe=reframe, cancel=cancel, first=number,
                                sound=sound, offset=begins)
+            if spare and new:
+                kept = keep_spare(piece, sound, begins, outdir, number)
+                last = begins + probe(kept, picture=False)["duration"]
+                write_trim(outdir, "clip-%d.mp4" % number, {
+                    "src": "spare/spare-%d.mp4" % number, "zero": begins, "last": last, "start": c["start"], "end": c["end"],
+                    "reframe": reframe, "cues": [list(q) for q in cues if q[1] > begins and q[0] < last]})
             made += new or [os.path.join(outdir, "clip-%d.mp4" % number)]
             used.append(c)
         if not made:

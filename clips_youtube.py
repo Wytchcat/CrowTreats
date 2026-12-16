@@ -271,6 +271,7 @@ def clips_only(url, folder, quality="1080p", n=5, cancel=None, progress=None, co
         raise core.ClipsError("That stream is not over. Untick 'Only fetch the clips' to record it.")
     name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", info.get("title") or "video")[:80].strip(" .") or "video"
     where = os.path.join(folder, "clips", "%s [%s]" % (name, address.rsplit("=", 1)[1]))
+    settings.setdefault("spare", fx.SPARE)
     made, size = fx.link_clips(info, _reader, where, n, cancel=cancel, progress=progress, **settings)
     return made, where, size / 1e6
 
