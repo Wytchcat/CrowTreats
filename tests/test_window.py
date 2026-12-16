@@ -339,8 +339,42 @@ def child():
     check("the clips made come back as a list in the main window to watch",
           len(w.tree.get_children()) == 5 and len(w.saved) == 5 and w.review_only and w.cut_btn.instate(["disabled"])
           and all(os.path.isfile(f) for f in w.saved.values()), (len(w.tree.get_children()), len(w.saved), w.review_only))
-    check("their place in the video and why are shown", w.tree.set("2", "why") == "why 2" and w.tree.set("2", "start") == cw.clock(200.0),
+    check("their place in the video and why are shown", w.tree.set("2", "why") == "a video: why 2" and w.tree.set("2", "start") == cw.clock(200.0),
           (w.tree.set("2", "why"), w.tree.set("2", "start")))
+    # clips can be watched and approved while the other videos are still being worked on
+    gate = threading.Event()
+    def two(url, folder, quality, n=5, **kw):
+        if url.endswith("second"):
+            gate.wait(20)
+        out = os.path.join(folder, url.rsplit("/", 1)[1])
+        os.makedirs(out, exist_ok=True)
+        with open(os.path.join(out, "report.md"), "w", encoding="utf-8") as f:
+            f.write("# Clips report: %s\n\n| clip-1 | 10.0 | 40.0 | 3.00 | why |\n" % url.rsplit("/", 1)[1])
+        open(os.path.join(out, "clip-1.mp4"), "wb").close()
+        return ["x"], out, 1.0
+    ww.yt.clips_only = two
+    youtube()
+    had = len(w.tree.get_children())
+    yw.start(yw.only_job, ["https://x/first", "https://x/second"], os.path.join(d, "two"), "1080p", "", {})
+    pump(lambda: len(w.tree.get_children()) > had, 10)
+    pump(seconds=0.5)
+    first = os.path.join(d, "two", "first")
+    check("the first video's clip is listed while the second is still being worked on",
+          yw.busy and len(w.tree.get_children()) == had + 1 and w.tree.heading("tick", "text") == "Approve"
+          and "ready to watch" in yw.working.cget("text"), (yw.busy, len(w.tree.get_children()), had, yw.working.cget("text")))
+    row = w.tree.get_children()[-1]
+    w.toggle(row)
+    check("it can be approved there and then, and that is written beside it",
+          cw.read_approved(first) == {"clip-1.mp4"} and "approved" in w.status.get(), (cw.read_approved(first), w.status.get()))
+    gate.set()
+    pump(lambda: not yw.busy, 10)
+    pump(seconds=0.3)
+    check("the second is added under it and the approval stays",
+          len(w.tree.get_children()) == had + 2 and int(row) in w.ticked and len(w.ticked) == 1, (len(w.tree.get_children()), w.ticked))
+    w.review_only, w.data, w.listed, listed = False, None, list(w.listed), list(w.listed)
+    w.add_clips(listed[-1])
+    check("listed again after other work, the approval is still there",
+          len(w.tree.get_children()) == had + 2 and len(w.ticked) == 1, (len(w.tree.get_children()), had, w.ticked))
     youtube()
     # a job that ignores Cancel is cut off, then the window stops waiting for it
     cw.FORCE_AFTER, cw.ABANDON_AFTER = 0.5, 0.5

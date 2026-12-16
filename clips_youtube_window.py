@@ -24,7 +24,7 @@ class YouTubePanel(ttk.Frame):
         """done(video, subtitles or None) is called after each fetched video. settings() gives the main window's
         cutting choices, for cutting a whole batch. main is the main window: the clips made are listed there."""
         super().__init__(parent)
-        self.main, self.pending_review, self.made_dirs = main, False, []
+        self.main, self.pending_review, self.made_dirs, self.ready = main, False, [], 0
         self.done, self.q, self.cancel = done, queue.Queue(), threading.Event()
         self.settings, self.newest_first = settings, True
         self.busy, self.videos, self.ticked = False, [], set()
@@ -108,7 +108,7 @@ class YouTubePanel(ttk.Frame):
         ttk.Spinbox(just, textvariable=self.only_n, from_=1, to=20, width=4).pack(side="left", padx=6)
         ttk.Label(just, text="of each").pack(side="left")
         self.review = tk.BooleanVar(self, True)
-        review = ttk.Checkbutton(main, text="Afterwards, list the clips to watch and choose from",
+        review = ttk.Checkbutton(main, text="List the clips as they are made, to watch and approve",
                                  variable=self.review)
         review.grid(row=10, column=0, columnspan=3, sticky="w", pady=(2, 0))
         self.extras.append(review)
@@ -288,6 +288,7 @@ class YouTubePanel(ttk.Frame):
                 self.made_dirs.append(where)
                 total += mb
                 log("clips from the link: %d in %s, %.0f MB fetched" % (len(made), where, mb))
+                self.q.put(("made", where))
             except (core.ClipsError, OSError) as e:
                 if len(addresses) == 1 or self.cancel.is_set():
                     raise
@@ -302,6 +303,7 @@ class YouTubePanel(ttk.Frame):
         if self.busy:
             return
         self.cancel.clear()
+        self.ready = 0
         self.set_busy(True)
         self.status.set("Working...")
 
@@ -368,6 +370,8 @@ class YouTubePanel(ttk.Frame):
                     made, _ = fx.auto_clips(video, subs, out, cancel=self.cancel,
                                             progress=lambda *a: self.q.put(("step", head + a[2])), **auto)
                     clips += len(made)
+                    if made:
+                        self.q.put(("made", out))
             except (core.ClipsError, OSError) as e:
                 if len(addresses) == 1 or self.cancel.is_set():
                     raise
@@ -438,6 +442,10 @@ class YouTubePanel(ttk.Frame):
                 self.status.set(value)
             elif what == "one":
                 self.done(*value)
+            elif what == "made":
+                if self.review.get() and self.main is not None:
+                    self.main.add_clips(value)
+                    self.ready = len(self.main.saved)
             elif what == "batch":
                 self.summary = value
             elif what == "recording":
@@ -459,7 +467,9 @@ class YouTubePanel(ttk.Frame):
                     self.pending_review = False
                     self.main.review(self.made_dirs)
         if self.busy:
-            self.working.configure(text=self.status.get() + "\n\nCancel stops it.")
+            ready = ("\n\n%d clips are ready to watch and approve, under A video on this computer." % self.ready
+                     if self.ready else "")
+            self.working.configure(text=self.status.get() + ready + "\n\nCancel stops it.")
         if self.recording:
             try:
                 mb = yt.size_of(self.recording) // 1000000

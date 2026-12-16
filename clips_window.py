@@ -89,6 +89,15 @@ def read_clip_report(folder):
     return title, rows
 
 
+def read_approved(folder):
+    """Names of the clips in this folder that were approved in the list."""
+    try:
+        with open(os.path.join(folder, "approved.txt"), encoding="utf-8") as f:
+            return set(f.read().split())
+    except (OSError, ValueError):
+        return set()
+
+
 def apply_theme(root):
     root.configure(bg=BG)
     for kind in ("TEntry", "TSpinbox", "Entry"):
@@ -195,6 +204,7 @@ class ClipsWindow:
         self.data = None        # (src, measurements, cues, notes, suggestions) of the list on screen
         self.ticked = set()     # ranks
         self.saved = {}         # rank -> the clip file made from it
+        self.listed, self.waiting = [], []      # clip folders in the list, and ones to add after a job
         self.saved_in = None
         self.player = None
         self.what, self.since = "", 0.0
@@ -402,32 +412,67 @@ class ClipsWindow:
     def show_main_tab(self):
         self.book.select(self.maintab)
 
-    def review(self, folders):
-        """List clips already made (by the From YouTube tab) so they can be watched and chosen from here."""
-        sug, saved, titles = [], {}, len(folders) > 1
-        for folder in folders:
-            title, rows = read_clip_report(folder)
-            for start, end, score, why, path in rows:
-                rank = len(sug) + 1
-                sug.append({"rank": rank, "start": start, "end": end, "score": score, "overlaps": [],
-                            "why": ("%s: %s" % (title, why)) if titles else why, "sig": {"flashing": False}})
-                saved[rank] = path
-        if not sug:
+    # ---- clips already made: listed as each video is finished, to watch and approve while the rest go on ----
+    def add_clips(self, folder):
+        if self.busy:                   # a job on this screen: they are added when it ends
+            self.waiting.append(folder)
             return
-        self.review_only = True
-        self.data = (None, None, [], [], sug)
-        self.show(sug)
-        self.saved, self.saved_in = saved, folders[0] if len(folders) == 1 else os.path.dirname(folders[0])
-        for iid in self.tree.get_children():
-            self.tree.set(iid, "saved", os.path.basename(saved[int(iid)]))
-        first = self.tree.get_children()[0]
-        self.tree.selection_set(first)
-        self.tree.focus(first)
+        if not (self.review_only and self.data):
+            self.review_only = True
+            self.data = (None, None, [], [], [])
+            self.show([])
+            self.tree.heading("tick", text="Approve")
+            self.tree.column("tick", width=76, minwidth=76)
+            listed, self.listed = self.listed, []
+            for old in listed:
+                self._add(old)
+        self._add(folder)
         self._busy(False)
+
+    def _add(self, folder):
+        title, rows = read_clip_report(folder)
+        if folder in self.listed or not rows:
+            return
+        self.listed.append(folder)
+        approved, sug = read_approved(folder), self.data[4]
+        for start, end, score, why, path in rows:
+            rank = len(sug) + 1
+            sug.append({"rank": rank, "start": start, "end": end, "score": score, "overlaps": [], "folder": folder,
+                        "why": "%s: %s" % (title, why), "sig": {"flashing": False}})
+            self.saved[rank] = path
+            if os.path.basename(path) in approved:
+                self.ticked.add(rank)
+            self.tree.insert("", "end", iid=str(rank), values=(
+                TICK if rank in self.ticked else UNTICK, rank, clock(start), clock(end), "%.2f" % score,
+                os.path.basename(path), sug[-1]["why"]))
+        self.saved_in = self.listed[0] if len(self.listed) == 1 else os.path.dirname(self.listed[0])
+
+    def save_approved(self, folder):
+        names = [os.path.basename(self.saved[c["rank"]]) for c in self.data[4]
+                 if c["folder"] == folder and c["rank"] in self.ticked]
+        try:
+            with open(os.path.join(folder, "approved.txt"), "w", encoding="utf-8") as f:
+                f.write("".join(n + "\n" for n in names))
+        except OSError as e:
+            self.status.set("The approval could not be saved: %s" % e)
+            return False
+        return True
+
+    def review(self, folders):
+        """The end of a fetch from the From YouTube tab: make sure all its clips are listed, and show them."""
+        for folder in folders:
+            self.add_clips(folder)
+        if not (self.review_only and self.tree.get_children()):
+            return
+        if not self.tree.selection():
+            first = self.tree.get_children()[0]
+            self.tree.selection_set(first)
+            self.tree.focus(first)
+            self._busy(False)
         self.book.select(self.maintab)
-        self.status.set("Made %d clip%s, listed here. Select one and press Watch to see it as it will look. "
-                        "The times are where each one is in its video. They are saved in %s"
-                        % (len(sug), "" if len(sug) == 1 else "s", self.saved_in))
+        count = len(self.saved)
+        self.status.set("Made %d clip%s, listed here. Select one and press Watch to see it, and tick Approve on the ones "
+                        "to keep. They are saved in %s" % (count, "" if count == 1 else "s", self.saved_in))
 
     def batch_settings(self):
         """The cutting choices on this window, for cutting a batch. ValueError when a box is not a number."""
@@ -640,6 +685,8 @@ class ClipsWindow:
                 self.handle(kind, value)
         except queue.Empty:
             pass
+        while self.waiting and not self.busy:
+            self.add_clips(self.waiting.pop(0))
         if self.busy and time.time() - self.since >= 2 and not self.cancel.is_set():
             self.status.set("%s... %s so far" % (self.what, clock(time.time() - self.since)))
         if self.busy:
@@ -745,6 +792,8 @@ class ClipsWindow:
 
     # ---- the list ----
     def show(self, sug):
+        self.tree.heading("tick", text="Cut")
+        self.tree.column("tick", width=44, minwidth=44)
         self.ticked, self.saved = set(), {}
         self.tree.delete(*self.tree.get_children())
         for c in sug:
@@ -772,7 +821,11 @@ class ClipsWindow:
                 return
             self.ticked.add(rank)
         self.refresh_ticks()
-        self.status.set("%d ticked." % len(self.ticked))
+        if self.review_only:
+            if self.save_approved(self.data[4][rank - 1]["folder"]):
+                self.status.set("%d approved." % len(self.ticked))
+        else:
+            self.status.set("%d ticked." % len(self.ticked))
 
 
 def work_area(root):

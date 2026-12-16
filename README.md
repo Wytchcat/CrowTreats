@@ -85,6 +85,9 @@ Tap **Update yt-dlp**. YouTube changes often, and that is the part that fetches 
    saved in a `clips` folder beside the video, and the folder opens when they are done.
 8. To remove it: Windows Settings, Apps, **Clips (no AI)**, Uninstall.
 
+While a list of videos is being worked on, each one's clips appear under **A video on this computer** as soon as they
+are made. **Watch** them and tick **Approve** on the ones to keep; the approval is saved in `approved.txt` beside the clips.
+
 **Fewer options** (top right) leaves only what is needed; **More options** brings back the rest: preset, clip lengths, shape,
 weights, subtitle and hint files, where to save, download quality and **Update yt-dlp**.
 
