@@ -1,5 +1,6 @@
 import glob, hashlib, os, shutil, socket, subprocess, sys, tempfile, unittest
 import zipfile
+import urllib.error, urllib.parse, urllib.request
 from unittest import mock
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import hashlib
@@ -9,6 +10,8 @@ import threading
 import time
 import clips_core as core
 import clips_update
+import clips_upload
+import datetime as dt
 import clips_ffmpeg as fx
 import clips_cli
 
@@ -200,7 +203,7 @@ class NoAIorNetwork(unittest.TestCase):
     def test_code_has_no_model_or_network_calls(self):
         bad = ["import socket", "urllib", "requests", "http.client", "torch", "whisper", "onnx", "transformers", "llama", "openai", "ftplib", "smtplib", "urlopen"]
         # clips_youtube.py uses the network, clips_update.py only asks the release page; clips_signin.py talks to the browser window it opens, on this computer only
-        for f in sorted(x for x in os.listdir(HERE) if x.endswith((".py", ".pyw")) and x not in ("clips_youtube.py", "clips_signin.py", "clips_update.py")):
+        for f in sorted(x for x in os.listdir(HERE) if x.endswith((".py", ".pyw")) and x not in ("clips_youtube.py", "clips_signin.py", "clips_update.py", "clips_upload.py")):
             src = open(os.path.join(HERE, f), encoding="utf-8").read().lower()
             for b in bad:
                 self.assertNotIn(b.lower(), src, "%s mentions %s" % (f, b))
@@ -757,6 +760,92 @@ class SignInTest(unittest.TestCase):
         with self.assertRaisesRegex(core.ClipsError, "Cancelled"):
             si.sign_in("chrome", stop, page="about:blank", extra=["--headless=new"], ready=lambda tools: stop.set())
         self.assertEqual(glob.glob(os.path.join(tempfile.gettempdir(), si.PROFILE + "*")), [])
+
+
+class UploadTest(unittest.TestCase):
+    """Uploading, with a stand-in for Google: nothing leaves this computer."""
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp(prefix="clipsup_")
+        self.sent = []
+
+    def tearDown(self):
+        shutil.rmtree(self.d, ignore_errors=True)
+
+    def google(self, fail=None):
+        class Reply(io.BytesIO):
+            def __init__(s, body, headers):
+                super().__init__(body)
+                s.headers = headers
+
+        def open_url(request, timeout=0):
+            url = request.full_url
+            self.sent.append(request)
+            if fail and fail[0] in url:
+                raise urllib.error.HTTPError(url, fail[1], "no", {}, io.BytesIO(fail[2]))
+            if url == clips_upload.TOKEN:
+                return Reply(b'{"access_token": "A", "refresh_token": "R"}', {})
+            if url == clips_upload.UPLOAD:
+                return Reply(b"", {"Location": "https://www.googleapis.com/upload/here"})
+            first, total = request.get_header("Content-range").split()[1].split("/")
+            end = int(first.split("-")[1])
+            if end + 1 < int(total):
+                raise urllib.error.HTTPError(url, 308, "more", {"Range": "bytes=0-%d" % end}, io.BytesIO(b""))
+            return Reply(b'{"id": "vid1"}', {})
+        return open_url
+
+    def test_sends_private_with_a_time_and_writes_it_down(self):
+        clip = os.path.join(self.d, "clip-1.mp4")
+        with open(clip, "wb") as f:
+            f.write(os.urandom(3000))
+        when = dt.datetime(2030, 1, 2, 3, 0, tzinfo=dt.timezone.utc)
+        data = {"client_id": "i", "client_secret": "s", "refresh_token": "R"}
+        with mock.patch.object(clips_upload, "CHUNK", 1024):
+            n = clips_upload.send_all([(clip, "A <video> #1")], [when], False, open_url=self.google(), data=data)
+        self.assertEqual(n, 1)
+        meta = json.loads(self.sent[1].data)
+        self.assertEqual(meta["status"], {"privacyStatus": "private", "selfDeclaredMadeForKids": False,
+                                          "publishAt": "2030-01-02T03:00:00Z"})
+        self.assertEqual(meta["snippet"]["title"], "A (video) #1")
+        self.assertEqual(sum(len(r.data) for r in self.sent[2:]), 3000)
+        self.assertEqual(clips_upload.read_uploaded(self.d)["clip-1.mp4"]["id"], "vid1")
+
+    def test_signed_out_and_limits_are_said_plainly(self):
+        data = {"client_id": "i", "client_secret": "s", "refresh_token": "R"}
+        with self.assertRaises(clips_upload.SignedOut):
+            clips_upload.access_token(data, self.google(("token", 400, b'{"error": "invalid_grant"}')))
+        with self.assertRaisesRegex(core.ClipsError, "limit"):
+            clips_upload.upload("A", __file__, "t", dt.datetime.now().astimezone(), False,
+                                open_url=self.google(("videos", 403, b"quotaExceeded")))
+
+    def test_slots(self):
+        now = dt.datetime(2030, 1, 1, 12, 0, tzinfo=dt.timezone.utc)
+        hour = dt.timedelta(hours=1)
+        self.assertEqual(clips_upload.slots(now + hour, 4, 3, now=now), [now + hour, now + 5 * hour, now + 9 * hour])
+        self.assertEqual(clips_upload.slots(now - hour, 4, 1, now=now), [now + 3 * hour])          # never in the past
+        self.assertEqual(clips_upload.slots(now + hour, 4, 2, taken=[now + 2 * hour], now=now),
+                         [now + 6 * hour, now + 10 * hour])
+
+    def test_sign_in_checks_state_and_keeps_no_password(self):
+        def show(address):
+            q = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(address).query))
+            self.assertEqual((q["scope"], q["code_challenge_method"]), (clips_upload.SCOPE, "S256"))
+
+            def answer():
+                for state, code in (("wrong", "bad"), (q["state"], "good")):
+                    urllib.request.urlopen(q["redirect_uri"] + "?state=%s&code=%s" % (state, code), timeout=10).read()
+            threading.Thread(target=answer, daemon=True).start()
+        got = clips_upload.connect({"client_id": "i", "client_secret": "s"}, show=show, open_url=self.google(), wait=20)
+        self.assertEqual(got, {"client_id": "i", "client_secret": "s", "refresh_token": "R"})
+        self.assertIn(b"code=good", self.sent[-1].data)
+        if os.name == "nt":
+            path = os.path.join(self.d, "kept.dat")
+            clips_upload.keep(got, path)
+            with open(path, "rb") as f:
+                self.assertNotIn(b"refresh_token", f.read())
+            self.assertEqual(clips_upload.kept(path), got)
+            clips_upload.forget(path)
+            self.assertIsNone(clips_upload.kept(path))
 
 
 class UpdateTest(unittest.TestCase):

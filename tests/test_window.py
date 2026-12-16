@@ -6,6 +6,7 @@ for any window of that process. The child refuses to open anything unless it rea
 Measuring and cutting are stand-ins here (no ffmpeg needed), but cancelling goes through the real process-killing code.
 """
 import ctypes
+import datetime
 import os
 import shutil
 import subprocess
@@ -399,6 +400,43 @@ def child():
           (asked_trim, w.tree.set(row, "end"), yw.busy))
     check("and the new times are remembered", cw.read_clip_report(first)[1][0][:2] == (0.0, 55.0), cw.read_clip_report(first))
     cw.TrimBox.wait, fx.retrim = real_wait, real_retrim
+    import clips_upload as cu
+    real_up = (cu.kept, cu.send_all, cw.UploadBox.wait, cw.tell)
+    went, boxes_seen, said, defaults = [], [], [], []
+    cu.kept = lambda *a: {"client_id": "i", "client_secret": "s", "refresh_token": "R"}
+
+    def fake_send(clips, times, kids, cancel=None, progress=None, **kw):
+        went.append((clips, times, kids))
+        for (path, _), when in zip(clips, times):
+            cu.note_uploaded(os.path.dirname(path), os.path.basename(path), "v", when)
+        return len(clips)
+    cu.send_all = fake_send
+
+    def fill(box):
+        box.update()
+        boxes_seen.append((box.send_btn.instate(["disabled"]), str(box.focus_lastfor()) == str(box.cancel_btn)))
+        defaults.append(str(box.focus_lastfor()))
+        box.every.set("6")
+        box.kids.set("No")
+        box.send_btn.invoke()
+        return box.answer
+    cw.UploadBox.wait = fill
+    w.show_main_tab()
+    cw.tell = lambda parent, title, text: said.append(text)
+    pump(seconds=0.3)
+    check("with clips listed, Upload stands where Cut was",
+          w.upload_btn.winfo_ismapped() and not w.cut_btn.winfo_ismapped() and w.upload_btn.instate(["!disabled"]),
+          (w.upload_btn.winfo_ismapped(), w.cut_btn.winfo_ismapped(), w.upload_btn.state(), w.review_only, w.ticked))
+    w.upload_btn.invoke()
+    pump(lambda: not w.busy and went, 10)
+    pump(seconds=0.3)
+    check("Upload asks about children first, and Cancel is what Enter presses", boxes_seen == [(True, True)], (boxes_seen, defaults))
+    check("only approved clips go, each with its time, and the list says when it posts",
+          len(went) == 1 and len(went[0][0]) == 1 and went[0][2] is False and w.tree.set(row, "saved").startswith("posts "),
+          (went, w.tree.set(row, "saved"), said))
+    w.upload_btn.invoke()
+    check("nothing is uploaded twice", len(went) == 1 and said and "already" in said[-1], (went, said))
+    cu.kept, cu.send_all, cw.UploadBox.wait, cw.tell = real_up
     gate.set()
     pump(lambda: not yw.busy, 10)
     pump(seconds=0.3)
@@ -552,7 +590,7 @@ def child():
 
     root.geometry("760x520")
     pump(seconds=0.5)
-    inside = [x for x in (w.suggest_btn, w.cut_btn, w.cancel_btn, w.watch_btn, w.adjust_btn, w.folder_btn, w.progress)
+    inside = [x for x in (w.suggest_btn, w.upload_btn if w.upload_btn.winfo_manager() else w.cut_btn, w.cancel_btn, w.watch_btn, w.adjust_btn, w.folder_btn, w.progress)
               if x.winfo_ismapped() and x.winfo_rooty() + x.winfo_height() <= root.winfo_rooty() + root.winfo_height()
               and x.winfo_rootx() + x.winfo_width() <= root.winfo_rootx() + root.winfo_width()]
     check("at the smallest size the buttons and bar are still inside", len(inside) == 7, len(inside))
@@ -583,6 +621,11 @@ def child():
         pump(seconds=1)
         shot(tb, os.path.join(shots, "adjust.png"))
         tb.destroy()
+        ub = cw.UploadBox(root, 12, True, datetime.datetime(2030, 1, 2, 14, 0), [])
+        ub.kids.set("No")
+        pump(seconds=1)
+        shot(ub, os.path.join(shots, "upload.png"))
+        ub.destroy()
     root.destroy()
     print("%d failed" % len(failed))
     return 1 if failed else 0
