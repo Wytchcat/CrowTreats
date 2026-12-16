@@ -1,4 +1,5 @@
 import glob, hashlib, os, shutil, socket, subprocess, sys, tempfile, unittest
+import contextlib
 import zipfile
 import urllib.error, urllib.parse, urllib.request
 from unittest import mock
@@ -701,6 +702,40 @@ class SignInTest(unittest.TestCase):
         self.assertFalse(si.signed_in(self.GOOD[1:]))
         for domain in (".google.com", ".evilyoutube.com", ".youtube.com.evil.example"):
             self.assertFalse(si.signed_in([dict(c, domain=domain) for c in self.GOOD]), domain)
+
+    def test_sign_in_waits_for_the_channel_to_be_picked(self):
+        import clips_signin as si
+        good, pages = self.GOOD, [{"type": "page"}]
+
+        class Tools:
+            def __init__(s, closes=False):
+                s.looks, s.closes = 0, closes
+
+            def call(s, method, **kw):
+                if method == "Target.getTargets":
+                    return {"targetInfos": pages}
+                s.looks += 1
+                if s.closes and s.looks > 2:
+                    raise OSError("closed")
+                return {"cookies": [dict(good[0], value="look%d" % s.looks), good[1]]}
+
+        def run(tools, pick_at):
+            done, told = threading.Event(), []
+
+            @contextlib.contextmanager
+            def fake(*a):
+                yield tools
+
+            def sleep(t):
+                if tools.looks >= pick_at:
+                    done.set()
+            with mock.patch.object(si, "window", fake), mock.patch.object(si.time, "sleep", sleep):
+                return si.sign_in("chrome", done=done, signed=lambda: told.append(tools.looks)), told
+        text, told = run(Tools(), 5)
+        self.assertEqual(told, [1])
+        self.assertIn("look7", text)          # what was there after the pick, not at the first sign-in
+        text, _ = run(Tools(closes=True), 99)
+        self.assertIn("look2", text)          # closing the window picks what was last there
 
     def test_only_youtube_and_google_cookies_are_kept(self):
         import clips_signin as si

@@ -536,7 +536,11 @@ def child():
     check("sign-in starts off, with no sign-in note", yw.sign.get() == "Not signed in" and not yw.browser() and not yw.sign_note.winfo_ismapped())
     import clips_signin
     asked, real_sign_in = [], clips_signin.sign_in
-    clips_signin.sign_in = lambda browser, cancel=None: asked.append(browser) or "# Netscape HTTP Cookie File\n"
+    def signs_in(browser, cancel=None, done=None, signed=None, **kw):
+        asked.append(browser)
+        signed()                                # signed in; now it waits for the channel to be picked
+        return "# Netscape HTTP Cookie File\n" if done.wait(20) else ""
+    clips_signin.sign_in = signs_in
     yw.sign.set("Opera")
     yw.signed()
     pump(seconds=0.3)
@@ -544,6 +548,12 @@ def child():
     yw.link.set("https://youtu.be/abcdefghijk")
     yw.folder.set(os.path.join(d, "live"))
     yw.go()
+    pump(lambda: yw.use_btn.winfo_ismapped(), 10)
+    pump(seconds=0.5)
+    check("after signing in, nothing moves on until the channel is picked",
+          yw.use_btn.winfo_ismapped() and yw.busy and not yw.recording and "channel" in yw.status.get(), yw.status.get())
+    yw.use_btn.invoke()
+    check("and the button goes once pressed", yw.picked.is_set() and not yw.use_btn.winfo_manager())
     pump(lambda: yw.recording and "so far" in yw.status.get(), 15)
     pump(seconds=1.0)
     check("a live stream shows as recording, with Stop", yw.cancel_btn.cget("text") == "Stop recording" and "LIVE" in yw.status.get()

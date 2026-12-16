@@ -235,25 +235,39 @@ def _closed(tools, seen):
     return seen[0] >= 3
 
 
-def sign_in(browser, cancel=None, page=PAGE, extra=(), ready=None, wait=900):
-    """Open the window, wait for the sign-in, and return it as cookies.txt text. extra and ready are for tests."""
+def sign_in(browser, cancel=None, page=PAGE, extra=(), ready=None, wait=900, done=None, signed=None):
+    """Open the window, wait for the sign-in, and return it as cookies.txt text. extra and ready are for tests.
+    With done (an Event) the window stays open after the sign-in, so the user can switch to another of their channels:
+    signed() is called once, and the sign-in is taken when done is set, or when the user closes the window."""
     with window(browser, page, cancel, extra) as tools:
         if ready:
             ready(tools)
-        start, empty = time.time(), [0]
+        start, empty, last = time.time(), [0], None
         while time.time() - start < wait:
             if cancel is not None and cancel.is_set():
                 raise core.ClipsError("Cancelled.")
             try:
                 cookies = tools.call("Storage.getCookies").get("cookies", [])
                 if signed_in(cookies):
-                    time.sleep(2)      # let the rest of the sign-in arrive
-                    return netscape(tools.call("Storage.getCookies").get("cookies", []))
+                    if done is None or done.is_set():
+                        time.sleep(2)      # let the rest of the sign-in arrive
+                        return netscape(tools.call("Storage.getCookies").get("cookies", []))
+                    if last is None and signed:
+                        signed()
+                    last = cookies
+                else:
+                    last = None
                 if _closed(tools, empty):
+                    if last:
+                        break
                     raise core.ClipsError(CLOSED)
             except (OSError, ValueError):
+                if last:
+                    break
                 raise core.ClipsError(CLOSED)
             time.sleep(1)
+        if last:
+            return netscape(last)
         raise core.ClipsError("No sign-in happened in %d minutes, so the window was closed." % (wait // 60))
 
 
