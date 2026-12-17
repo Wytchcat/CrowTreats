@@ -1,215 +1,134 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:fitsSystemWindows="true">
+    android:fitsSystemWindows="true"
+    android:orientation="vertical">
 
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:padding="20dp">
+    <LinearLayout style="@style/Block" android:paddingTop="16dp">
 
-        <TextView
-            android:id="@+id/title"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/app_name"
-            android:textColor="#e8833a"
-            android:textSize="24sp"
-            android:textStyle="bold" />
+        <TextView android:id="@+id/title" style="@style/Wide" android:textColor="#e8833a" android:textSize="24sp" android:textStyle="bold" />
+        <TextView android:id="@+id/status" style="@style/Wide" android:textSize="15sp" />
+        <ProgressBar android:id="@+id/progress" style="?android:attr/progressBarStyleHorizontal" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:max="1000" />
+        <Button android:id="@+id/cancel" style="@style/Quiet" android:text="@string/cancel" />
 
-        <EditText
-            android:id="@+id/link"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:autofillHints=""
-            android:hint="@string/link_hint"
-            android:inputType="textUri"
-            android:minHeight="48dp" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal">
-
-            <Spinner
-                android:id="@+id/quality"
-                android:layout_width="0dp"
-                android:layout_height="48dp"
-                android:layout_weight="1" />
-
-            <Button
-                android:id="@+id/fetch"
-                style="@style/Accent"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/fetch" />
+        <LinearLayout android:id="@+id/recording" style="@style/Column">
+            <TextView android:id="@+id/recordingStatus" style="@style/Wide" android:textColor="#e8833a" android:textSize="16sp" />
+            <Button android:id="@+id/stopRecording" style="@style/Plain" android:text="@string/stop_recording" />
+            <Button android:id="@+id/soFar" style="@style/Plain" android:text="@string/so_far" />
         </LinearLayout>
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:alpha="0.7"
-            android:text="@string/rights_note"
-            android:textSize="13sp" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:baselineAligned="false"
-            android:orientation="horizontal">
-
-            <CheckBox
-                android:id="@+id/onlyClips"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:checked="true"
-                android:text="@string/only_clips" />
-
-            <EditText
-                android:id="@+id/onlyCount"
-                android:layout_width="56dp"
-                android:layout_height="48dp"
-                android:autofillHints=""
-                android:gravity="center"
-                android:inputType="number"
-                android:text="5" />
-        </LinearLayout>
-
-        <Spinner
-            android:id="@+id/shape"
-            android:layout_width="match_parent"
-            android:layout_height="48dp" />
-
-        <CheckBox
-            android:id="@+id/signIn"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/sign_in" />
-
-        <Button
-            android:id="@+id/studio"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/studio" />
-
-        <Button
-            android:id="@+id/pick"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/pick" />
-
-        <Button
-            android:id="@+id/fetched"
-            style="?android:attr/borderlessButtonStyle"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/fetched_title" />
-
-        <LinearLayout
-            android:id="@+id/recording"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:orientation="vertical">
-
-            <TextView
-                android:id="@+id/recordingStatus"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:textColor="#e8833a"
-                android:textSize="16sp" />
-
-            <Button android:id="@+id/stopRecording" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/stop_recording" />
-            <Button android:id="@+id/soFar" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/so_far" />
-        </LinearLayout>
-
-        <TextView
-            android:id="@+id/videoName"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:textSize="17sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/status"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:textSize="16sp" />
-
-        <ProgressBar
-            android:id="@+id/progress"
-            style="?android:attr/progressBarStyleHorizontal"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:max="1000" />
-
-        <Button
-            android:id="@+id/cancel"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/cancel" />
-
-        <Button
-            android:id="@+id/optionsButton"
-            style="?android:attr/borderlessButtonStyle"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/options" />
-
-        <include layout="@layout/options" />
-
-        <Button
-            android:id="@+id/suggest"
-            style="@style/Accent"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/suggest" />
-
-        <LinearLayout
-            android:id="@+id/cutRow"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal">
-
-            <Button
-                android:id="@+id/cut"
-                style="@style/Accent"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/cut" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:id="@+id/saved"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical" />
-
-        <LinearLayout
-            android:id="@+id/list"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical" />
-
-        <Button
-            android:id="@+id/update"
-            style="?android:attr/borderlessButtonStyle"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="24dp"
-            android:text="@string/update_title" />
-
-        <Button
-            android:id="@+id/licences"
-            style="?android:attr/borderlessButtonStyle"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/licences" />
     </LinearLayout>
-</ScrollView>
+
+    <ScrollView android:id="@+id/scroll" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
+
+        <LinearLayout style="@style/Block" android:paddingBottom="16dp">
+
+            <!-- Get -->
+            <LinearLayout android:id="@+id/getPanel" style="@style/Column">
+
+                <LinearLayout android:id="@+id/start" style="@style/Column">
+                    <Button android:id="@+id/pick" style="@style/Accent" android:layout_width="match_parent" android:layout_height="64dp"
+                        android:layout_marginTop="8dp" android:text="@string/pick" />
+                    <TextView android:id="@+id/freeSpace" style="@style/Wide" android:layout_marginTop="10dp" android:textStyle="bold" />
+                    <TextView style="@style/Note" android:text="@string/one_at_a_time" />
+                    <TextView android:id="@+id/videoName" style="@style/Wide" android:layout_marginTop="8dp" android:textSize="17sp" android:textStyle="bold" />
+                    <Button android:id="@+id/suggest" style="@style/Plain" android:layout_width="match_parent" android:text="@string/suggest_again" />
+
+                    <TextView style="@style/Wide" android:layout_marginTop="20dp" android:text="@string/or_youtube" android:textStyle="bold" />
+                    <LinearLayout style="@style/Row">
+                        <EditText android:id="@+id/link" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                            android:autofillHints="" android:hint="@string/link_hint" android:inputType="textUri" android:minHeight="48dp" />
+                        <Button android:id="@+id/paste" style="@style/Plain" android:text="@string/paste" />
+                    </LinearLayout>
+                    <Button android:id="@+id/fetch" style="@style/Plain" android:layout_width="match_parent" android:text="@string/fetch" />
+                    <TextView style="@style/Note" android:text="@string/long_streams" />
+
+                    <LinearLayout style="@style/Row" android:layout_marginTop="16dp">
+                        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="@string/clips_to_suggest" />
+                        <Button android:id="@+id/fewer" style="@style/Step" android:contentDescription="@string/fewer" android:text="−" />
+                        <EditText android:id="@+id/count" android:layout_width="56dp" android:layout_height="48dp" android:autofillHints=""
+                            android:gravity="center" android:inputType="number" android:text="5" />
+                        <Button android:id="@+id/more" style="@style/Step" android:contentDescription="@string/more" android:text="+" />
+                    </LinearLayout>
+
+                    <Button android:id="@+id/moreButton" style="@style/Quiet" android:layout_gravity="center_horizontal" android:layout_marginTop="8dp" />
+                    <LinearLayout android:id="@+id/moreBox" style="@style/Column">
+                        <CheckBox android:id="@+id/onlyClips" style="@style/Wide" android:checked="true" android:minHeight="48dp" android:text="@string/only_clips" />
+                        <TextView style="@style/Note" android:text="@string/quality" />
+                        <Spinner android:id="@+id/quality" android:layout_width="match_parent" android:layout_height="48dp" />
+                        <TextView style="@style/Note" android:text="@string/shape" />
+                        <Spinner android:id="@+id/shape" android:layout_width="match_parent" android:layout_height="48dp" />
+                        <CheckBox android:id="@+id/signIn" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/sign_in" />
+                        <Button android:id="@+id/studio" style="@style/Plain" android:text="@string/studio" />
+                        <Button android:id="@+id/fetched" style="@style/Plain" android:text="@string/fetched_title" />
+                        <include layout="@layout/options" />
+                        <Button android:id="@+id/update" style="@style/Quiet" android:text="@string/update_title" />
+                        <Button android:id="@+id/licences" style="@style/Quiet" android:text="@string/licences" />
+                    </LinearLayout>
+                    <TextView style="@style/Note" android:layout_marginTop="12dp" android:text="@string/rights_note" />
+                </LinearLayout>
+
+                <!-- the videos of a channel or playlist: one of them -->
+                <LinearLayout android:id="@+id/listed" style="@style/Column">
+                    <TextView style="@style/Wide" android:text="@string/pick_one" android:textStyle="bold" />
+                    <TextView android:id="@+id/tooBig" style="@style/Note" android:text="@string/too_big" />
+                    <RadioGroup android:id="@+id/videos" style="@style/Column" />
+                    <Button android:id="@+id/getPicked" style="@style/Accent" android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:text="@string/get_from_this" />
+                    <Button android:id="@+id/listBack" style="@style/Quiet" android:text="@string/back" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- Review -->
+            <LinearLayout android:id="@+id/reviewPanel" style="@style/Column">
+                <TextView android:id="@+id/reviewEmpty" style="@style/Wide" android:text="@string/review_none" />
+                <LinearLayout android:id="@+id/reviewClip" style="@style/Column">
+                    <LinearLayout style="@style/Row">
+                        <Button android:id="@+id/previous" style="@style/Quiet" android:text="@string/previous" />
+                        <TextView android:id="@+id/approvedCount" android:layout_width="0dp" android:layout_height="wrap_content"
+                            android:layout_weight="1" android:gravity="center" />
+                        <Button android:id="@+id/next" style="@style/Quiet" android:text="@string/next" />
+                    </LinearLayout>
+                    <FrameLayout android:layout_width="198dp" android:layout_height="352dp" android:layout_gravity="center_horizontal" android:background="#000000">
+                        <ImageView android:id="@+id/thumb" android:layout_width="match_parent" android:layout_height="match_parent"
+                            android:importantForAccessibility="no" android:scaleType="fitCenter" />
+                        <Button android:id="@+id/watch" style="@style/Accent" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                            android:layout_gravity="center" android:text="@string/watch" />
+                    </FrameLayout>
+                    <TextView android:id="@+id/times" style="@style/Wide" android:layout_marginTop="10dp" android:textStyle="bold" />
+                    <TextView android:id="@+id/why" style="@style/Note" />
+                    <Button android:id="@+id/trim" style="@style/Plain" android:text="@string/trim" />
+                    <LinearLayout android:id="@+id/trimBox" style="@style/Column">
+                        <LinearLayout style="@style/Row">
+                            <Button android:id="@+id/startEarlier" style="@style/Half" android:text="@string/start_earlier" />
+                            <Button android:id="@+id/startLater" style="@style/Half" android:text="@string/start_later" />
+                        </LinearLayout>
+                        <LinearLayout style="@style/Row">
+                            <Button android:id="@+id/endEarlier" style="@style/Half" android:text="@string/end_earlier" />
+                            <Button android:id="@+id/endLater" style="@style/Half" android:text="@string/end_later" />
+                        </LinearLayout>
+                    </LinearLayout>
+                    <LinearLayout style="@style/Row" android:layout_marginTop="8dp">
+                        <Button android:id="@+id/skip" style="@style/Half" android:text="@string/skip" />
+                        <Button android:id="@+id/approve" style="@style/Accent" android:layout_width="0dp" android:layout_height="wrap_content"
+                            android:layout_weight="1" android:text="@string/approve" />
+                    </LinearLayout>
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- Upload -->
+            <LinearLayout android:id="@+id/uploadPanel" style="@style/Column">
+                <TextView android:id="@+id/uploadCount" style="@style/Wide" android:textStyle="bold" />
+                <Button android:id="@+id/cut" style="@style/Accent" android:layout_width="match_parent" android:layout_height="wrap_content" />
+                <LinearLayout android:id="@+id/saved" style="@style/Column" />
+            </LinearLayout>
+        </LinearLayout>
+    </ScrollView>
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+        <Button android:id="@+id/tabGet" style="@style/Tab" android:text="@string/tab_get" />
+        <Button android:id="@+id/tabReview" style="@style/Tab" android:text="@string/tab_review" />
+        <Button android:id="@+id/tabUpload" style="@style/Tab" android:text="@string/tab_upload" />
+    </LinearLayout>
+</LinearLayout>

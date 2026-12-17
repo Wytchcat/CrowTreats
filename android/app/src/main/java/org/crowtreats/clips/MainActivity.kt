@@ -1,10 +1,13 @@
 package org.crowtreats.clips
 
 import android.Manifest
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
+import android.graphics.Bitmap
 import android.graphics.Color
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -15,6 +18,10 @@ import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
+import android.widget.ImageView
+import android.widget.RadioButton
+import android.widget.RadioGroup
+import android.widget.ScrollView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.Spinner
@@ -26,9 +33,13 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
-/** The one screen: get a video (shared link, pasted link or gallery), suggest, watch, tick, cut, share. */
+/** Three tabs: get one video (on the phone, or from a link), review its suggested clips, save and share the approved. */
 class MainActivity : AppCompatActivity() {
-    private class Suggestion(val start: Double, val end: Double, val why: String, val overlaps: List<Int>, val flashing: Boolean)
+    /** One clip to look at: a stretch of the loaded video, or a file already cut from a link. */
+    private class Clip(var start: Double, var end: Double, val why: String, var flashing: Boolean, val file: File? = null)
+
+    /** A video of a channel or playlist. */
+    private class Listed(val url: String, val title: String, val seconds: Int)
 
     /** What is loaded now. Kept outside the screen so turning the phone or leaving the app loses nothing. */
     private object Work {
@@ -37,16 +48,28 @@ class MainActivity : AppCompatActivity() {
         var hints = ""
         var chat = ""
         var title = ""
-        var suggestions = listOf<Suggestion>()
-        val ticked = sortedSetOf<Int>()
+        var clips = listOf<Clip>()
+        var at = 0
+        val approved = sortedSetOf<Int>()
+        val skipped = sortedSetOf<Int>()
         var saved = listOf<Pair<String, Uri>>()
+        var listed = listOf<Listed>()
+        var picked = -1
+        var cookies = ""      // of a signed-in channel list, until its one video is fetched
         var message = ""
-        var optionsOpen = false
+        var moreOpen = false
+        var trimOpen = false
+        var tab = 0
+        var wantSuggest = false
+        var thumbOf = ""
+        var thumb: Bitmap? = null
     }
 
     private enum class FileKind { SUBS, HINTS, CHAT, WEIGHTS }
     private var fileWanted = FileKind.SUBS
     private val GB_PER_HOUR = mapOf("1080p" to 2, "720p" to 1, "best" to 6)     // rough, for the warning before a batch
+    private val tabs = listOf(R.id.tabGet, R.id.tabReview, R.id.tabUpload)
+    private val panels = listOf(R.id.getPanel, R.id.reviewPanel, R.id.uploadPanel)
     private val shapes = listOf("blur", "crop", "stack")
     private val qualities = listOf("1080p", "720p", "best")
 
@@ -74,6 +97,7 @@ class MainActivity : AppCompatActivity() {
         spinner(R.id.quality, qualities)
         spinner(R.id.shape, listOf(getString(R.string.shape_blur), getString(R.string.shape_crop), getString(R.string.shape_stack)))
         button(R.id.fetch) { fetch() }
+        button(R.id.paste) { paste() }
         findViewById<CheckBox>(R.id.onlyClips).setOnClickListener { draw() }
         button(R.id.pick) { pickVideo.launch("video/*") }
         button(R.id.fetched) { fetched() }
@@ -85,16 +109,32 @@ class MainActivity : AppCompatActivity() {
         button(R.id.cancel) { Jobs.cancel(this) }
         button(R.id.licences) { Dialogs.licences(this) }
         button(R.id.update) { offerUpdate() }
-        button(R.id.optionsButton) { Work.optionsOpen = !Work.optionsOpen; draw() }
+        button(R.id.moreButton) { Work.moreOpen = !Work.moreOpen; draw() }
         button(R.id.subsFile) { choose(FileKind.SUBS) }
         button(R.id.hintsFile) { choose(FileKind.HINTS) }
         button(R.id.chatFile) { choose(FileKind.CHAT) }
         button(R.id.weightsFile) { choose(FileKind.WEIGHTS) }
+        for ((i, id) in tabs.withIndex()) button(id) { show(i) }
+        button(R.id.fewer) { step(-1) }
+        button(R.id.more) { step(1) }
+        button(R.id.getPicked) { getPicked() }
+        button(R.id.listBack) { Work.listed = emptyList(); Work.cookies = ""; draw() }
+        button(R.id.previous) { move(Work.at - 1) }
+        button(R.id.next) { move(Work.at + 1) }
+        button(R.id.watch) { watchClip() }
+        button(R.id.skip) { skip() }
+        button(R.id.approve) { approve() }
+        button(R.id.trim) { Work.trimOpen = !Work.trimOpen; draw() }
+        button(R.id.startEarlier) { trim(-1, 0) }
+        button(R.id.startLater) { trim(1, 0) }
+        button(R.id.endEarlier) { trim(0, -1) }
+        button(R.id.endLater) { trim(0, 1) }
         options = Options(this)
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) askNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
         if (savedInstanceState == null) take(intent)
+        options.onReady = { draw() }
         draw()
     }
 
@@ -176,6 +216,8 @@ class MainActivity : AppCompatActivity() {
         }
         val found = SharedLink.find(intent.getStringExtra(Intent.EXTRA_TEXT))
         val link = findViewById<EditText>(R.id.link)
+        Work.tab = 0
+        Work.listed = emptyList()
         when {
             found == null -> Work.message = getString(R.string.not_youtube)
             else -> {
@@ -208,18 +250,25 @@ class MainActivity : AppCompatActivity() {
             } else listVideos(found.url, cookies)
             return
         }
+        get(found.url, cookies)
+    }
+
+    private fun get(url: String, cookies: String) {
         val quality = qualities[findViewById<Spinner>(R.id.quality).selectedItemPosition]
         val app = applicationContext
         if (onlyClips()) {
-            withBattery { clipsOnly(listOf(found.url), quality, cookies, onlyCount()) }
+            withBattery { clipsOnly(url, quality, cookies) }
             return
         }
-        Jobs.run(app, getString(R.string.looking_up), { _ -> fetcher(app).callAttr("look", found.url, quality, cookies).toString() }) { result ->
-            result.onSuccess { offer(found.url, quality, JSONObject(it), cookies) }.onFailure { Work.message = Jobs.why(it) }
+        Jobs.run(app, getString(R.string.looking_up), { _ -> fetcher(app).callAttr("look", url, quality, cookies).toString() }) { result ->
+            result.onSuccess { offer(url, quality, JSONObject(it), cookies) }.onFailure { Work.message = Jobs.why(it) }
         }
     }
 
-    private class Listed(val url: String, val title: String, val seconds: Int)
+    private fun paste() {
+        val text = getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
+        findViewById<EditText>(R.id.link).setText(SharedLink.find(text)?.url ?: text)
+    }
 
     /** A channel link that does not say which of its pages. */
     private val channel = Regex("""https://www\.youtube\.com/(@[^/]+|(channel|c|user)/[^/]+)""")
@@ -229,174 +278,71 @@ class MainActivity : AppCompatActivity() {
         Jobs.run(app, getString(R.string.looking_up), { _ -> fetcher(app).callAttr("listing", url, cookies).toString() }) { result ->
             result.onSuccess {
                 val a = JSONArray(it)
-                val videos = (0 until a.length()).map { i -> a.getJSONObject(i).let { v -> Listed(v.getString("url"), v.getString("title"), v.getInt("seconds")) } }
-                askRange(videos, it, "/playlist?" !in url, cookies)
+                Work.listed = (0 until a.length()).map { i -> a.getJSONObject(i).let { v -> Listed(v.getString("url"), v.getString("title"), v.getInt("seconds")) } }
+                Work.picked = -1
+                Work.cookies = cookies
+                Work.message = ""
             }.onFailure { Work.message = Jobs.why(it) }
         }
     }
 
-    /** Which videos: by number, by date, or ticked by hand; and whether to cut each one afterwards. */
-    private fun askRange(videos: List<Listed>, json: String, newestFirst: Boolean, cookies: String) {
-        val view = layoutInflater.inflate(R.layout.range, null)
-        if (onlyClips()) view.findViewById<EditText>(R.id.autoCount).setText(onlyCount().toString())
-        fun text(id: Int) = view.findViewById<EditText>(id).text.toString().trim()
-        fun cuts() = text(R.id.autoCount).toIntOrNull()?.coerceIn(0, 50) ?: 0
-        Dialogs.form(this, getString(R.string.range_title, videos.size), view, getString(R.string.range_tick), getString(R.string.range_myself), {
-            val asked = listOf(R.id.first, R.id.last, R.id.dayFrom, R.id.dayTo).map { text(it) }
-            val n = cuts()
-            val app = applicationContext
-            Jobs.run(app, getString(R.string.looking_up), { listener ->
-                fetcher(app).callAttr("choose", json, asked[0], asked[1], asked[2], asked[3], newestFirst, listener, cookies).toString()
-            }) { result ->
-                result.onSuccess {
-                    val a = JSONArray(it)
-                    choose(videos, cookies, (0 until a.length()).map { i -> a.getInt(i) }, n)
-                }.onFailure { Work.message = Jobs.why(it) }
-            }
-        }, { choose(videos, cookies, emptyList(), cuts()) })
-    }
-
-    /** Tick the videos of a playlist or channel, then say how big the lot roughly is before anything is downloaded. */
-    private fun choose(videos: List<Listed>, cookies: String, already: List<Int>, cuts: Int) {
-        val quality = qualities[findViewById<Spinner>(R.id.quality).selectedItemPosition]
-        val names = videos.map { if (it.seconds > 0) "${it.title}  (${clock(it.seconds.toDouble())})" else it.title }
-        Dialogs.pick(this, getString(R.string.pick_videos, videos.size), names, getString(R.string.fetch), getString(R.string.cancel), already) { ticked ->
-            if (ticked.isEmpty()) {
-                Work.message = getString(R.string.tick_videos)
-                draw()
-                return@pick
-            }
-            val picks = ticked.map { videos[it] }
-            if (cookies.isNotEmpty() && picks.size > 1) {
-                Dialogs.tell(this, getString(R.string.fetch_title), getString(R.string.sign_in_one))
-                return@pick
-            }
-            if (onlyClips()) {
-                val n = if (cuts > 0) cuts else onlyCount()
-                val lines = listOfNotNull(Phone.lowBattery(this)?.let { getString(R.string.battery_text, it) },
-                    getString(R.string.only_batch, picks.size))
-                Dialogs.ask(this, getString(R.string.fetch_title), lines.joinToString("\n"), getString(R.string.fetch), getString(R.string.cancel)) {
-                    clipsOnly(picks.map { it.url }, quality, cookies, n)
-                }
-                return@pick
-            }
-            val gb = picks.sumOf { it.seconds } / 3600.0 * (GB_PER_HOUR[quality] ?: 2)
-            val folder = downloads()
-            val free = folder.usableSpace / 1_000_000_000.0
-            if (gb * 2 > free) {
-                Dialogs.tell(this, getString(R.string.space_title), getString(R.string.batch_no_room, gb, free))
-                return@pick
-            }
-            val lines = listOfNotNull(Phone.lowBattery(this)?.let { getString(R.string.battery_text, it) },
-                getString(R.string.batch_size, picks.size, gb, free))
-            Dialogs.ask(this, getString(R.string.fetch_title), lines.joinToString("\n"), getString(R.string.fetch), getString(R.string.cancel)) {
-                downloadAll(picks.map { it.url }, quality, folder, cookies, cuts)
-            }
-        }
-    }
-
-    /** One after another; the last one is opened. What was already fetched stays if a later one fails. */
-    private fun downloadAll(urls: List<String>, quality: String, folder: File, cookies: String, cuts: Int) {
-        val app = applicationContext
-        val chosen = if (cuts > 0) options.read() else null
-        if (cuts > 0 && chosen == null) {
-            Dialogs.tell(this, getString(R.string.options), getString(R.string.options_numbers))
+    private fun getPicked() {
+        val video = Work.listed.getOrNull(Work.picked)
+        if (video == null) {
+            Work.message = getString(R.string.pick_first)
+            draw()
             return
         }
-        val shape = shapes[findViewById<Spinner>(R.id.shape).selectedItemPosition]
-        var got = 0
-        var made = 0
-        val failed = mutableListOf<Int>()
-        Jobs.run(app, getString(R.string.looking_up), { listener ->
-            var last = ""
-            urls.forEachIndexed { n, url ->
-                val head = app.getString(R.string.video_of, n + 1, urls.size)
-                val tell = Jobs.Listener { d, o, w -> listener.progress(d, o, "$head $w") }
-                try {      // one bad video does not stop the rest
-                    if (JSONObject(fetcher(app).callAttr("look", url, quality, cookies).toString()).optBoolean("live")) return@forEachIndexed
-                    last = fetcher(app).callAttr("fetch", url, folder.absolutePath, quality, tell, cookies).toString()
-                    got++
-                    if (chosen != null) made += cutBest(app, JSONObject(last), chosen.toString(), shape, cuts, tell)
-                } catch (e: Exception) {
-                    if (urls.size == 1 || Jobs.why(e) == "Cancelled.") throw e
-                    failed.add(n + 1)
-                }
-            }
-            last
-        }) { result ->
-            result.onSuccess {
-                if (it.isEmpty()) {
-                    Work.message = if (failed.isEmpty()) getString(R.string.only_live) else getString(R.string.batch_failed, failed.joinToString(", "))
-                    return@onSuccess
-                }
-                val got = JSONObject(it)
-                load(File(got.getString("video")), got.getString("subs"), got.getString("title"))
-                Work.message = if (chosen != null) getString(R.string.batch_done, got, urls.size, made) else getString(R.string.fetched_all, got)
-                if (failed.isNotEmpty()) Work.message += " " + getString(R.string.batch_failed, failed.joinToString(", "))
-            }.onFailure { Work.message = Jobs.why(it) }
-        }
+        val cookies = Work.cookies
+        Work.listed = emptyList()
+        Work.cookies = ""
+        draw()
+        get(video.url, cookies)
     }
 
     private fun onlyClips() = findViewById<CheckBox>(R.id.onlyClips).isChecked
 
-    private fun onlyCount() = findViewById<EditText>(R.id.onlyCount).text.toString().toIntOrNull()?.coerceIn(1, 50) ?: 5
+    private fun count() = findViewById<EditText>(R.id.count).text.toString().toIntOrNull()?.coerceIn(1, 50) ?: 5
 
-    /** Clips of each video straight from its link: only the sound and the chosen moments are fetched. */
-    private fun clipsOnly(urls: List<String>, quality: String, cookies: String, n: Int) {
+    private fun step(by: Int) = findViewById<EditText>(R.id.count).setText((count() + by).coerceIn(1, 50).toString())
+
+    /** Clips straight from a link: only the sound and the chosen moments are fetched. */
+    private fun clipsOnly(url: String, quality: String, cookies: String) {
         val chosen = options.read()?.toString()
         if (chosen == null) {
             Dialogs.tell(this, getString(R.string.options), getString(R.string.options_numbers))
             return
         }
-        val shape = shapes[findViewById<Spinner>(R.id.shape).selectedItemPosition]
+        val shape = shape()
+        val n = count()
         val app = applicationContext
         var mb = 0
+        val files = mutableListOf<File>()
         val saved = mutableListOf<Pair<String, Uri>>()
-        val failed = mutableListOf<Int>()
         Jobs.run(app, getString(R.string.looking_up), { listener ->
-            urls.forEachIndexed { i, url ->
-                val head = if (urls.size > 1) app.getString(R.string.video_of, i + 1, urls.size) + " " else ""
-                val out = File(app.cacheDir, "cut")
-                out.deleteRecursively()
-                try {      // one bad video does not stop the rest
-                    val got = JSONObject(fetcher(app).callAttr("clips_only", url, quality, out.absolutePath, chosen, shape, n,
-                        Jobs.Listener { d, o, w -> listener.progress(d, o, head + w) }, cookies).toString())
-                    mb += got.getInt("mb")
-                    val base = got.getString("title").replace(Regex("[^\\w .()\\[\\]-]"), "_").take(60)
-                    val files = got.getJSONArray("files")
-                    for (k in 0 until files.length()) {
-                        val file = File(files.getString(k))
-                        val name = "$base - ${file.name.removeSuffix(".mp4")}.mp4"
-                        saved.add(name to Saver.save(app, file, name))
-                    }
-                } catch (e: Exception) {
-                    if (urls.size == 1 || Jobs.why(e) == "Cancelled.") throw e
-                    failed.add(i + 1)
-                } finally {
-                    out.deleteRecursively()
-                }
+            val out = File(app.cacheDir, "review")      // kept until the next video, to watch them again
+            out.deleteRecursively()
+            val got = JSONObject(fetcher(app).callAttr("clips_only", url, quality, out.absolutePath, chosen, shape, n,
+                Jobs.Listener { d, o, w -> listener.progress(d, o, w) }, cookies).toString())
+            mb = got.getInt("mb")
+            val base = got.getString("title").replace(Regex("[^\\w .()\\[\\]-]"), "_").take(60)
+            val made = got.getJSONArray("files")
+            for (k in 0 until made.length()) {
+                val file = File(made.getString(k))
+                val name = "$base - ${file.name.removeSuffix(".mp4")}.mp4"
+                files.add(file)
+                saved.add(name to Saver.save(app, file, name))
             }
         }) { result ->
             result.onSuccess {
+                clear()
+                Work.video = null
+                Work.title = ""
+                Work.clips = files.map { Clip(0.0, 0.0, "", false, it) }
                 Work.saved = saved
                 Work.message = getString(R.string.only_done, saved.size, mb)
-                if (failed.isNotEmpty()) Work.message += " " + getString(R.string.batch_failed, failed.joinToString(", "))
+                Work.tab = 1
             }.onFailure { Work.message = Jobs.why(it) }
-        }
-    }
-
-    /** The best clips of one fetched video, saved to Movies/Clips. Returns how many. */
-    private fun cutBest(app: android.content.Context, got: JSONObject, chosen: String, shape: String, n: Int, listener: Jobs.Listener): Int {
-        val video = File(got.getString("video"))
-        val base = video.nameWithoutExtension.replace(Regex("[^\\w .()\\[\\]-]"), "_").take(60)
-        val out = File(app.cacheDir, "cut")
-        out.deleteRecursively()
-        try {
-            val made = JSONArray(Engine.get(app).callAttr("auto", video.absolutePath, got.getString("subs"), chosen, shape, out.absolutePath, n, listener).toString())
-            for (k in 0 until made.length()) Saver.save(app, File(made.getString(k)), "$base - clip ${k + 1}.mp4")
-            return made.length()
-        } finally {
-            out.deleteRecursively()
         }
     }
 
@@ -551,16 +497,27 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun clear() {
+        Work.clips = emptyList()
+        Work.at = 0
+        Work.approved.clear()
+        Work.skipped.clear()
+        Work.saved = emptyList()
+        Work.trimOpen = false
+        Work.thumbOf = ""
+        Work.thumb = null
+    }
+
+    /** A new video: its clips are suggested as soon as the screen is free. */
     private fun load(video: File, subs: String, title: String) {
+        clear()
         Work.video = video
         Work.subs = subs
         Work.hints = ""
         Work.chat = ""
         Work.title = title
-        Work.suggestions = emptyList()
-        Work.ticked.clear()
-        Work.saved = emptyList()
         Work.message = getString(R.string.ready_to_suggest)
+        Work.wantSuggest = true
     }
 
     private fun suggest() {
@@ -584,30 +541,108 @@ class MainActivity : AppCompatActivity() {
             result.onSuccess {
                 val got = JSONObject(it)
                 val clips = got.getJSONArray("clips")
-                Work.suggestions = (0 until clips.length()).map { i ->
+                clear()
+                Work.clips = (0 until clips.length()).map { i ->
                     val c = clips.getJSONObject(i)
-                    val o = c.getJSONArray("overlaps")
-                    Suggestion(c.getDouble("start"), c.getDouble("end"), c.getString("why"),
-                        (0 until o.length()).map { n -> o.getInt(n) - 1 }, c.getBoolean("flashing"))
+                    Clip(c.getDouble("start"), c.getDouble("end"), c.getString("why"), c.getBoolean("flashing"))
                 }
-                Work.ticked.clear()
-                val start = got.getJSONArray("ticked")     // the best five that don't overlap; flashing ones are left for the user
-                for (n in 0 until start.length()) Work.ticked.add(start.getInt(n) - 1)
                 val notes = got.getJSONArray("notes")
                 Work.message = (0 until notes.length()).joinToString("\n") { n -> notes.getString(n) }
+                Work.tab = 1
             }.onFailure { Work.message = Jobs.why(it) }
         }
     }
 
-    private fun cut() {
-        val video = Work.video ?: return
-        if (Work.ticked.isEmpty()) {
-            Work.message = getString(R.string.tick_first)
+    private fun shape() = shapes[findViewById<Spinner>(R.id.shape).selectedItemPosition]
+
+    private fun move(to: Int) {
+        Work.at = to.coerceIn(0, (Work.clips.size - 1).coerceAtLeast(0))
+        Work.trimOpen = false
+        draw()
+    }
+
+    /** Skipping or approving goes on to the next one not yet looked at; after the last, to Upload. */
+    private fun onward() {
+        val left = Work.clips.indices.filter { it !in Work.approved && it !in Work.skipped }
+        val next = left.firstOrNull { it > Work.at } ?: left.firstOrNull()
+        if (next != null) move(next)
+        else {
+            Work.tab = 2
+            draw()
+        }
+    }
+
+    private fun skip() {
+        Work.approved.remove(Work.at)
+        Work.skipped.add(Work.at)
+        Work.message = ""
+        onward()
+    }
+
+    /** As on the PC, two approved clips never overlap, and flashing is never approved without asking. */
+    private fun approve() {
+        val i = Work.at
+        val c = Work.clips[i]
+        val clash = if (c.file != null) null else
+            Work.approved.firstOrNull { it != i && c.start < Work.clips[it].end && Work.clips[it].start < c.end }
+        if (clash != null) {
+            Work.message = getString(R.string.overlaps, clash + 1)
             draw()
             return
         }
-        val numbers = Work.ticked.toList()
-        val seconds = numbers.sumOf { Work.suggestions[it].end - Work.suggestions[it].start }
+        val yes = {
+            Work.skipped.remove(i)
+            Work.approved.add(i)
+            Work.message = ""
+            onward()
+        }
+        if (c.flashing) Dialogs.ask(this, getString(R.string.flashing_title), getString(R.string.approve_flashing),
+            getString(R.string.approve), getString(R.string.cancel)) { yes() }
+        else yes()
+    }
+
+    private fun trim(start: Int, end: Int) {
+        val video = Work.video ?: return
+        val i = Work.at
+        val c = Work.clips[i]
+        val from = (c.start + start).coerceAtLeast(0.0)
+        val to = c.end + end
+        if (to - from < 5.0) {
+            Work.message = getString(R.string.too_short)
+            draw()
+            return
+        }
+        val app = applicationContext
+        Jobs.run(app, getString(R.string.checking_trim), { _ -> Engine.get(app).callAttr("flashing", video.absolutePath, from, to).toBoolean() }) { result ->
+            result.onSuccess {
+                c.start = from
+                c.end = to
+                c.flashing = it
+                Work.approved.remove(i)      // changed, so to be approved again
+                Work.message = ""
+            }.onFailure { Work.message = Jobs.why(it) }
+        }
+    }
+
+    private fun watchClip() {
+        val c = Work.clips[Work.at]
+        val play = {
+            val path = c.file ?: Work.video
+            startActivity(Intent(this, WatchActivity::class.java).putExtra("path", path?.absolutePath)
+                .putExtra("start", c.start).putExtra("end", if (c.file == null) c.end else 100000.0)
+                .putExtra("shape", if (c.file == null) shape() else "blur"))
+        }
+        if (!c.flashing) play()
+        else Dialogs.ask(this, getString(R.string.flashing_title), getString(R.string.flashing_text),
+            getString(R.string.play), getString(R.string.dont_play)) { play() }
+    }
+
+    /** Save the approved clips: cut them from the loaded video. */
+    private fun cut() {
+        val video = Work.video ?: return
+        if (Work.approved.isEmpty()) return
+        val numbers = Work.approved.toList()
+        val seconds = numbers.sumOf { Work.clips[it].end - Work.clips[it].start }
         val need = Phone.bytesToCut(seconds)
         val free = minOf(cacheDir.usableSpace, Environment.getExternalStorageDirectory().usableSpace)
         if (need > free) {
@@ -619,8 +654,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun cutNow(video: File, numbers: List<Int>) {
         val picks = JSONArray()
-        for (i in numbers) picks.put(JSONObject().put("start", Work.suggestions[i].start).put("end", Work.suggestions[i].end))
-        val shape = shapes[findViewById<Spinner>(R.id.shape).selectedItemPosition]
+        for (i in numbers) picks.put(JSONObject().put("start", Work.clips[i].start).put("end", Work.clips[i].end))
+        val shape = shape()
         val app = applicationContext
         val base = video.nameWithoutExtension.replace(Regex("[^\\w .()\\[\\]-]"), "_").take(60)
         Jobs.run(app, getString(R.string.cutting), { listener ->
@@ -667,7 +702,14 @@ class MainActivity : AppCompatActivity() {
         }
         val state = Jobs.state
         val busy = state.running
-        text(R.id.status, if (busy) state.what else Work.message.ifEmpty { getString(R.string.nothing_yet) })
+        if (!busy && Work.wantSuggest && options.read() != null) {
+            Work.wantSuggest = false
+            findViewById<View>(R.id.status).post { suggest() }
+        }
+        text(R.id.title, listOf(R.string.app_name, R.string.tab_review, R.string.tab_upload)[Work.tab].let { getString(it) })
+        if (Work.tab == 1 && Work.clips.isNotEmpty()) text(R.id.title, getString(R.string.clip_of, Work.at + 1, Work.clips.size))
+        text(R.id.status, if (busy) state.what else Work.message.ifEmpty { if (Work.tab == 0) getString(R.string.nothing_yet) else "" })
+        show(R.id.status, findViewById<TextView>(R.id.status).text.isNotEmpty())
         val bar = findViewById<ProgressBar>(R.id.progress)
         bar.visibility = if (busy) View.VISIBLE else View.GONE
         bar.isIndeterminate = state.of <= 0.0
@@ -676,66 +718,132 @@ class MainActivity : AppCompatActivity() {
         show(R.id.cancel, busy)
         show(R.id.recording, Recorder.running)
         text(R.id.recordingStatus, getString(if (Recorder.stopping) R.string.saving_recording else R.string.recording_live, Recorder.bytes / 1_000_000))
-        for (id in listOf(R.id.fetch, R.id.pick, R.id.fetched, R.id.update, R.id.signIn, R.id.studio, R.id.onlyClips, R.id.onlyCount)) findViewById<View>(id).isEnabled = !busy
-        if (Recorder.running) findViewById<View>(R.id.update).isEnabled = false
+        for ((i, id) in tabs.withIndex()) {
+            show(panels[i], i == Work.tab)
+            val b = findViewById<Button>(id)
+            b.setTextColor(Color.parseColor(if (i == Work.tab) "#e8833a" else "#b9aea4"))
+            b.isSelected = i == Work.tab
+        }
+        drawGet(busy)
+        drawReview(busy)
+        drawUpload(busy)
+    }
+
+    private fun show(tab: Int) {
+        Work.tab = tab
+        Work.message = ""
+        findViewById<ScrollView>(R.id.scroll).scrollTo(0, 0)
+        draw()
+    }
+
+    private fun drawGet(busy: Boolean) {
+        show(R.id.start, Work.listed.isEmpty())
+        show(R.id.listed, Work.listed.isNotEmpty())
+        text(R.id.freeSpace, getString(R.string.free_space, filesDir.usableSpace / 1e9))
         text(R.id.videoName, Work.title)
         show(R.id.videoName, Work.title.isNotEmpty())
         show(R.id.suggest, Work.video != null && !busy)
-        val options = (Work.video != null || onlyClips()) && !busy
-        show(R.id.optionsButton, options)
-        show(R.id.options, options && Work.optionsOpen)
+        show(R.id.moreBox, Work.moreOpen)
+        text(R.id.moreButton, getString(if (Work.moreOpen) R.string.less_options else R.string.more_options))
         text(R.id.inputs, listOf(R.string.subs_file to Work.subs, R.string.hints_file to Work.hints, R.string.chat_file to Work.chat)
             .filter { it.second.isNotEmpty() }.joinToString("\n") { "${getString(it.first)}: ${File(it.second).name.substringAfter('_')}" })
-        show(R.id.cutRow, Work.suggestions.isNotEmpty() && !busy)
-        drawSuggestions(busy)
+        for (id in listOf(R.id.fetch, R.id.pick, R.id.fetched, R.id.update, R.id.signIn, R.id.studio, R.id.onlyClips, R.id.count,
+                R.id.fewer, R.id.more, R.id.getPicked)) findViewById<View>(id).isEnabled = !busy
+        if (Recorder.running) findViewById<View>(R.id.update).isEnabled = false
+        drawListed()
+    }
+
+    /** One video of a channel or playlist. A whole video that will not fit is greyed; clips alone always fit. */
+    private fun drawListed() {
+        val group = findViewById<RadioGroup>(R.id.videos)
+        group.setOnCheckedChangeListener(null)
+        group.removeAllViews()
+        val quality = qualities[findViewById<Spinner>(R.id.quality).selectedItemPosition]
+        val free = filesDir.usableSpace / 1e9
+        var greyed = false
+        Work.listed.forEachIndexed { i, v ->
+            val gb = v.seconds / 3600.0 * (GB_PER_HOUR[quality] ?: 2)
+            val length = if (v.seconds > 0) clock(v.seconds.toDouble()) else ""
+            val row = RadioButton(this)
+            row.id = i + 1
+            row.minHeight = (56 * resources.displayMetrics.density).toInt()
+            row.text = v.title + "\n" + if (v.seconds > 0) getString(R.string.about_size, length, gb) else length
+            row.isEnabled = onlyClips() || gb * 2 <= free
+            greyed = greyed || !row.isEnabled
+            group.addView(row)
+        }
+        if (Work.picked >= 0) group.check(Work.picked + 1)
+        group.setOnCheckedChangeListener { _, id -> if (id > 0) Work.picked = id - 1 }
+        show(R.id.tooBig, greyed)
+    }
+
+    private fun drawReview(busy: Boolean) {
+        show(R.id.reviewEmpty, Work.clips.isEmpty())
+        show(R.id.reviewClip, Work.clips.isNotEmpty())
+        val c = Work.clips.getOrNull(Work.at) ?: return
+        val mark = when (Work.at) {
+            in Work.approved -> getString(R.string.approved_mark) + ". "
+            in Work.skipped -> getString(R.string.skipped_mark) + ". "
+            else -> ""
+        }
+        text(R.id.approvedCount, mark + getString(R.string.approved_count, Work.approved.size))
+        text(R.id.times, if (c.file != null) getString(R.string.clip_saved, Work.at + 1)
+            else getString(R.string.clip_times, clock(c.start), clock(c.end), (c.end - c.start).toInt()))
+        text(R.id.why, listOf(if (c.why.isEmpty()) "" else getString(R.string.why, c.why), if (c.flashing) getString(R.string.has_flashing) else "")
+            .filter { it.isNotEmpty() }.joinToString("\n"))
+        show(R.id.trim, c.file == null)
+        show(R.id.trimBox, c.file == null && Work.trimOpen)
+        for (id in listOf(R.id.skip, R.id.approve, R.id.startEarlier, R.id.startLater, R.id.endEarlier, R.id.endLater))
+            findViewById<View>(id).isEnabled = !busy
+        findViewById<View>(R.id.previous).isEnabled = Work.at > 0
+        findViewById<View>(R.id.next).isEnabled = Work.at < Work.clips.size - 1
+        thumbnail(c)
+    }
+
+    /** A still frame of the clip, read off the screen's thread. */
+    private fun thumbnail(c: Clip) {
+        val path = (c.file ?: Work.video ?: return).absolutePath
+        val at = if (c.file != null) 1.0 else c.start + 1
+        val key = "$path@$at"
+        val view = findViewById<ImageView>(R.id.thumb)
+        if (key != Work.thumbOf) {
+            Work.thumbOf = key
+            Work.thumb = null
+            Thread {
+                val frame = runCatching {
+                    val r = MediaMetadataRetriever()
+                    try {
+                        r.setDataSource(path)
+                        r.getScaledFrameAtTime((at * 1_000_000).toLong(), MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 640, 640)
+                    } finally {
+                        r.release()
+                    }
+                }.getOrNull()
+                runOnUiThread {
+                    if (Work.thumbOf == key) {
+                        Work.thumb = frame
+                        view.setImageBitmap(frame)
+                    }
+                }
+            }.start()
+        }
+        view.setImageBitmap(Work.thumb)
+    }
+
+    private fun drawUpload(busy: Boolean) {
+        text(R.id.uploadCount, if (Work.approved.isEmpty()) getString(R.string.upload_none) else getString(R.string.approved_clips, Work.approved.size))
+        val canCut = Work.video != null && Work.approved.isNotEmpty()
+        show(R.id.cut, canCut && !busy)
+        text(R.id.cut, getString(R.string.save_clips, Work.approved.size))
         drawSaved()
-    }
-
-    private fun drawSuggestions(busy: Boolean) {
-        val list = findViewById<LinearLayout>(R.id.list)
-        list.removeAllViews()
-        Work.suggestions.forEachIndexed { i, s ->
-            val row = layoutInflater.inflate(R.layout.row_clip, list, false)
-            val box = row.findViewById<CheckBox>(R.id.tick)
-            box.text = getString(R.string.clip_line, i + 1, clock(s.start), clock(s.end), (s.end - s.start).toInt())
-            box.isChecked = i in Work.ticked
-            box.isEnabled = !busy
-            box.setOnCheckedChangeListener { _, on -> tick(box, i, on) }
-            row.findViewById<TextView>(R.id.why).text = s.why
-            row.findViewById<Button>(R.id.watch).setOnClickListener {
-                if (!s.flashing) watch(s)
-                else Dialogs.ask(this, getString(R.string.flashing_title), getString(R.string.flashing_text),
-                    getString(R.string.play), getString(R.string.dont_play)) { watch(s) }
-            }
-            list.addView(row)
-        }
-    }
-
-    private fun watch(s: Suggestion) {
-        startActivity(Intent(this, WatchActivity::class.java).putExtra("path", Work.video?.absolutePath)
-            .putExtra("start", s.start).putExtra("end", s.end)
-            .putExtra("shape", shapes[findViewById<Spinner>(R.id.shape).selectedItemPosition]))
-    }
-
-    /** As on the PC, two ticked clips never overlap. */
-    private fun tick(box: CheckBox, i: Int, on: Boolean) {
-        if (!on) {
-            Work.ticked.remove(i)
-            return
-        }
-        val clash = Work.suggestions[i].overlaps.filter { it in Work.ticked }
-        if (clash.isEmpty()) Work.ticked.add(i)
-        else {
-            box.isChecked = false
-            Work.message = getString(R.string.overlaps, i + 1, clash.joinToString(", ") { "${it + 1}" })
-            text(R.id.status, Work.message)
-        }
     }
 
     private fun drawSaved() {
         val list = findViewById<LinearLayout>(R.id.saved)
         list.removeAllViews()
-        for ((name, uri) in Work.saved) {
+        for ((i, one) in Work.saved.withIndex()) {
+            val (name, uri) = one
+            if (Work.video == null && i !in Work.approved) continue      // of a link's clips, only the approved ones
             val row = layoutInflater.inflate(R.layout.row_saved, list, false)
             row.findViewById<TextView>(R.id.name).text = name
             row.findViewById<Button>(R.id.share).setOnClickListener { share(uri) }

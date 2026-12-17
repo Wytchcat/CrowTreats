@@ -79,6 +79,15 @@ def suggest(video, subs, hints, chat, options, listener):
                                   "flashing": bool(c["sig"]["flashing"])} for c in found]})
 
 
+def flashing(video, start, end):
+    """True when the stretch start..end of video has fast enough scene changes to warn about (after a trim)."""
+    rc, out, _ = fx._run([fx.find_ffmpeg(), "-nostdin", "-v", "error", "-ss", "%.3f" % start, "-t", "%.3f" % (end - start),
+                          "-i", video, "-an", "-vf", "select='gt(scene,0.3)',metadata=print:file=-", "-f", "null", "-"], CANCEL)
+    if rc != 0:
+        raise core.ClipsError("That stretch could not be read.")
+    return core.flashes(fx.parse_scenes(out))
+
+
 def cut(video, picks_json, shape, out_dir, listener):
     """Cut the ticked suggestions into out_dir; returns the file names as JSON."""
     picks = json.loads(picks_json)

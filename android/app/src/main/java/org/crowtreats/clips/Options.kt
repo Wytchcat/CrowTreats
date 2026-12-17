@@ -22,6 +22,8 @@ class Options(private val screen: AppCompatActivity) {
     private val spread = screen.findViewById<CheckBox>(R.id.spread)
     private val weights = linkedMapOf<String, EditText>()
     private var presets = JSONObject()
+    /** Told once the presets are in, when the options can be read. */
+    var onReady: (() -> Unit)? = null
 
     /** Kept while the app runs, so turning the phone keeps what was typed. */
     private companion object {
@@ -60,6 +62,7 @@ class Options(private val screen: AppCompatActivity) {
         preset.setSelection(names.indexOf("everything"), false)
         use("everything")
         kept?.let { restore(it, names) }
+        preset.post { onReady?.invoke() }
         var shown = preset.selectedItemPosition
         preset.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
