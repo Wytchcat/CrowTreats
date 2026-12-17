@@ -245,7 +245,7 @@ class SetupBox(tk.Toplevel):
     """The one-time Google setup, all in here: a button for each page and two boxes to paste into. Escape and X
     change nothing; Enter is Cancel."""
 
-    STEPS = (("1. New project: type any name, then press Create.", "https://console.cloud.google.com/projectcreate"),
+    STEPS = (("1. Press Create project, type any name, then press Create.", "https://console.cloud.google.com/cloud-resource-manager"),
              ("2. YouTube Data API v3: press Enable.",
               "https://console.cloud.google.com/apis/library/youtube.googleapis.com"),
              ("3. Press Get Started. App name: Clips. Pick your email under User support email, press Next. "

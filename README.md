@@ -156,7 +156,8 @@ YouTube Studio. YouTube allows this app 100 uploads a day, and a channel may hav
 
 A copy built with the connection already in it only asks you to sign in. Otherwise, one-time setup, all inside Clips. Press **Connect YouTube for uploads...** on the From YouTube tab (or the first
 **Upload**). The box has a button for each of Google's pages:
-1. Create a project: type any name, press **Create**.
+1. On [Manage resources](https://console.cloud.google.com/cloud-resource-manager), press **Create project**, type any name, press
+   **Create**.
 2. YouTube Data API v3: press **Enable**.
 3. Press **Get Started**. App name: Clips; choose your email under User support email; **Next**. Audience:
    **External**; **Next**. Type your email; **Next**. Tick **I agree**, **Continue**, **Create**.
