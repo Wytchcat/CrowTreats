@@ -177,7 +177,10 @@ def child():
           and len({y for _, y in first + other}) == 1 and first[0][0] > 25,
           (first, other))
     shown = lambda: [bool(x.winfo_ismapped()) for x in [w.shared, w.foot_extra] + w.extras]
-    check("the window starts with everything showing", all(shown()) and w.more_btn.cget("text") == "Fewer options", shown())
+    check("the window starts with More options closed", not any(shown()) and w.more_btn.cget("text") == "More options", shown())
+    w.more_btn.invoke()
+    pump(seconds=0.3)
+    check("More options shows everything", all(shown()) and w.more_btn.cget("text") == "Fewer options", shown())
     w.more_btn.invoke()
     pump(seconds=0.3)
     check("Fewer options leaves only what is needed", not any(shown()) and "score" not in w.tree.cget("displaycolumns"), shown())

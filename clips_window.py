@@ -576,7 +576,7 @@ class ClipsWindow:
         line = ttk.Label(main, textvariable=self.status, style="Status.TLabel", justify="left")
         line.grid(row=6, column=0, sticky="ew")
         line.bind("<Configure>", lambda e: line.configure(wraplength=e.width))
-        self.set_more(True)          # everything shows until it has been walked through; Fewer options is the simple view
+        self.set_more(False)         # the simple view; More options shows the rest
         self.build_panel()
 
     def set_more(self, more):
