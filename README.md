@@ -156,11 +156,13 @@ YouTube Studio. YouTube allows this app 100 uploads a day, and a channel may hav
 
 A copy built with the connection already in it only asks you to sign in. Otherwise, one-time setup, all inside Clips. Press **Connect YouTube for uploads...** on the From YouTube tab (or the first
 **Upload**). The box has a button for each of Google's pages:
-1. Create a project.
-2. Turn on YouTube Data API v3.
-3. Consent screen: **External**, then **Publish app** (left in testing, the sign-in ends after 7 days).
-4. Clients: create a **Desktop app** client. Copy its client ID and client secret into the two boxes (Google shows the
-   secret when the client is created).
+1. Create a project: type any name, press **Create**.
+2. YouTube Data API v3: press **Enable**.
+3. Press **Get Started**. App name: Clips; choose your email under User support email; **Next**. Audience:
+   **External**; **Next**. Type your email; **Next**. Tick **I agree**, **Continue**, **Create**.
+4. Under Publishing status, press **Publish app** (left in testing, the sign-in ends after 7 days).
+5. Press **Create client**. Application type: **Desktop app**; **Create**. Copy the client ID and client secret into the
+   two boxes straight away (Google shows the secret only once).
 
 Press **Sign in with Google**. Google warns that the app is not verified, because it is your own project: choose
 **Advanced**, then continue. The app asks only for permission to upload, never sees your password, and keeps the sign-in

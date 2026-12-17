@@ -245,10 +245,17 @@ class SetupBox(tk.Toplevel):
     """The one-time Google setup, all in here: a button for each page and two boxes to paste into. Escape and X
     change nothing; Enter is Cancel."""
 
-    STEPS = (("1. Create a project", "https://console.cloud.google.com/projectcreate"),
-             ("2. Turn on YouTube Data API v3", "https://console.cloud.google.com/apis/library/youtube.googleapis.com"),
-             ("3. Consent screen: External, then Publish app", "https://console.cloud.google.com/auth/overview"),
-             ("4. Clients: create a Desktop app, then copy its two values", "https://console.cloud.google.com/auth/clients"))
+    STEPS = (("1. New project: type any name, then press Create.", "https://console.cloud.google.com/projectcreate"),
+             ("2. YouTube Data API v3: press Enable.",
+              "https://console.cloud.google.com/apis/library/youtube.googleapis.com"),
+             ("3. Press Get Started. App name: Clips. Pick your email under User support email, press Next. "
+              "Choose External, press Next. Type your email, press Next. Tick I agree, press Continue, then Create.",
+              "https://console.cloud.google.com/auth/overview"),
+             ("4. Under Publishing status, press Publish app, then Confirm if it asks.",
+              "https://console.cloud.google.com/auth/audience"),
+             ("5. Press Create client. Application type: Desktop app. Press Create. Copy the Client ID and Client "
+              "secret into the boxes below straight away: the secret is shown only once.",
+              "https://console.cloud.google.com/auth/clients"))
 
     def __init__(self, parent):
         import clips_upload
@@ -262,20 +269,21 @@ class SetupBox(tk.Toplevel):
         body = ttk.Frame(self, padding=18)
         body.pack(fill="both", expand=True)
         body.columnconfigure(1, weight=1)
-        ttk.Label(body, text="This is done once. Google asks you to sign in on its pages; Clips never sees your password.",
+        ttk.Label(body, text="This is done once, in order. On each page, check your new project is the one named at the top. "
+                  "Clips never sees your password.",
                   wraplength=440, justify="left").grid(row=0, column=0, columnspan=2, sticky="w", pady=(0, 10))
         self.opens = []
         for row, (text, address) in enumerate(self.STEPS, 1):
-            ttk.Label(body, text=text).grid(row=row, column=0, columnspan=2, sticky="w", pady=2)
+            ttk.Label(body, text=text, wraplength=420, justify="left").grid(row=row, column=0, columnspan=2, sticky="w", pady=4)
             self.opens.append(ttk.Button(body, text="Open", command=lambda a=address: self.open(a)))
             self.opens[-1].grid(row=row, column=2, padx=(12, 0), pady=2)
         self.ident, self.secret = tk.StringVar(self), tk.StringVar(self)
-        ttk.Label(body, text="Client ID").grid(row=5, column=0, sticky="w", padx=(0, 8), pady=(12, 2))
+        ttk.Label(body, text="Client ID").grid(row=6, column=0, sticky="w", padx=(0, 8), pady=(12, 2))
         self.ident_box = ttk.Entry(body, textvariable=self.ident)
-        self.ident_box.grid(row=5, column=1, columnspan=2, sticky="ew", pady=(12, 2))
-        ttk.Label(body, text="Client secret").grid(row=6, column=0, sticky="w", padx=(0, 8))
+        self.ident_box.grid(row=6, column=1, columnspan=2, sticky="ew", pady=(12, 2))
+        ttk.Label(body, text="Client secret").grid(row=7, column=0, sticky="w", padx=(0, 8))
         self.secret_box = ttk.Entry(body, textvariable=self.secret, show="\u2022")
-        self.secret_box.grid(row=6, column=1, columnspan=2, sticky="ew")
+        self.secret_box.grid(row=7, column=1, columnspan=2, sticky="ew")
         row = ttk.Frame(self, padding=(18, 0, 18, 14))
         row.pack(fill="x")
         self.cancel_btn = ttk.Button(row, text="Cancel", style="Accent.TButton", command=self.destroy)

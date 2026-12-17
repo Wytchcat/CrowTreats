@@ -589,9 +589,9 @@ def child():
         return box.answer
     cw.SetupBox.wait = paste
     got1 = w.ask_client()
-    check("the Google setup is all in the app: four pages open, two values are pasted, nothing else is taken",
+    check("the Google setup is all in the app: five pages open, two values are pasted, nothing else is taken",
           got1 == {"client_id": "i.apps.googleusercontent.com", "client_secret": "s"} and seen == [True, True]
-          and len(opened) == 4 and all(a.startswith("https://console.cloud.google.com/") for a in opened), (got1, seen, opened))
+          and len(opened) == 5 and all(a.startswith("https://console.cloud.google.com/") for a in opened), (got1, seen, opened))
     cu1.builtin = lambda *a: {"client_id": "built", "client_secret": "in"}
     cw.SetupBox.wait = lambda box: seen.append("asked")
     check("a copy with the connection built in asks for nothing", w.ask_client()["client_id"] == "built" and "asked" not in seen, seen)
