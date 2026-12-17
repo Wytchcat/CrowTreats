@@ -241,6 +241,95 @@ class UploadBox(tk.Toplevel):
         return self.answer
 
 
+class SetupBox(tk.Toplevel):
+    """The one-time Google setup, all in here: a button for each page and two boxes to paste into. Escape and X
+    change nothing; Enter is Cancel."""
+
+    STEPS = (("1. Press Create project, type any name, then press Create.", "https://console.cloud.google.com/cloud-resource-manager"),
+             ("2. Check the project named in the upper left is your new one (if not, press it and pick it). "
+              "Then, on YouTube Data API v3, press Enable.",
+              "https://console.cloud.google.com/apis/library/youtube.googleapis.com"),
+             ("3. Press Get Started. App name: Clips. Pick your email under User support email, press Next. "
+              "Choose External, press Next. Type your email, press Next. Tick I agree, press Continue, then Create.",
+              "https://console.cloud.google.com/auth/overview"),
+             ("4. Under Publishing status, press Publish app, then Confirm if it asks.",
+              "https://console.cloud.google.com/auth/audience"),
+             ("5. Press Create client. Application type: Desktop app. Press Create. Copy the Client ID and Client "
+              "secret into the boxes below straight away: the secret is shown only once.",
+              "https://console.cloud.google.com/auth/clients"))
+
+    def __init__(self, parent):
+        import clips_upload
+        parent = parent.winfo_toplevel()
+        super().__init__(parent, bg=BG)
+        self.withdraw()
+        self.title("Connect your channel")
+        self.transient(parent)
+        dark_title(self)
+        self.up, self.answer = clips_upload, None
+        body = ttk.Frame(self, padding=18)
+        body.pack(fill="both", expand=True)
+        body.columnconfigure(1, weight=1)
+        ttk.Label(body, text="This is done once, in order. On each page, check your new project is the one named at the top. "
+                  "Clips never sees your password.",
+                  wraplength=440, justify="left").grid(row=0, column=0, columnspan=2, sticky="w", pady=(0, 10))
+        self.opens = []
+        for row, (text, address) in enumerate(self.STEPS, 1):
+            ttk.Label(body, text=text, wraplength=420, justify="left").grid(row=row, column=0, columnspan=2, sticky="w", pady=4)
+            self.opens.append(ttk.Button(body, text="Open", command=lambda a=address: self.open(a)))
+            self.opens[-1].grid(row=row, column=2, padx=(12, 0), pady=2)
+        self.ident, self.secret = tk.StringVar(self), tk.StringVar(self)
+        ttk.Label(body, text="Client ID").grid(row=6, column=0, sticky="w", padx=(0, 8), pady=(12, 2))
+        self.ident_box = ttk.Entry(body, textvariable=self.ident)
+        self.ident_box.grid(row=6, column=1, columnspan=2, sticky="ew", pady=(12, 2))
+        ttk.Label(body, text="Client secret").grid(row=7, column=0, sticky="w", padx=(0, 8))
+        self.secret_box = ttk.Entry(body, textvariable=self.secret, show="\u2022")
+        self.secret_box.grid(row=7, column=1, columnspan=2, sticky="ew")
+        row = ttk.Frame(self, padding=(18, 0, 18, 14))
+        row.pack(fill="x")
+        self.cancel_btn = ttk.Button(row, text="Cancel", style="Accent.TButton", command=self.destroy)
+        self.cancel_btn.pack(side="right", padx=(8, 0))
+        self.go_btn = ttk.Button(row, text="Sign in with Google", command=self.save)
+        self.go_btn.pack(side="right", padx=(8, 0))
+        for var in (self.ident, self.secret):
+            var.trace_add("write", lambda *a: self.show())
+        self.protocol("WM_DELETE_WINDOW", self.destroy)
+        self.bind("<Escape>", lambda e: self.destroy())
+        self.bind("<Return>", lambda e: self.cancel_btn.invoke())
+        self.show()
+        self.update_idletasks()
+        w, h = self.winfo_reqwidth(), self.winfo_reqheight()
+        self.geometry("+%d+%d" % (max(0, parent.winfo_rootx() + (parent.winfo_width() - w) // 2),
+                                  max(0, parent.winfo_rooty() + (parent.winfo_height() - h) // 2)))
+        self.deiconify()
+        self.ident_box.focus_set()
+
+    def open(self, address):
+        try:
+            self.up.open_browser(address)
+        except (OSError, core.ClipsError) as e:
+            tell(self, "Connect your channel", str(e))
+
+    def client(self):
+        """The two values as given, or None while they are not both filled in properly."""
+        ident, secret = self.ident.get().strip(), self.secret.get().strip()
+        if ident.endswith(".apps.googleusercontent.com") and secret and " " not in secret:
+            return {"client_id": ident, "client_secret": secret}
+
+    def show(self):
+        self.go_btn.state(["!disabled"] if self.client() else ["disabled"])
+
+    def save(self):
+        if self.client():
+            self.answer = self.client()
+            self.destroy()
+
+    def wait(self):
+        self.grab_set()
+        self.wait_window()
+        return self.answer
+
+
 def read_approved(folder):
     """Names of the clips in this folder that were approved in the list."""
     try:
@@ -370,6 +459,7 @@ class ClipsWindow:
         apply_theme(root)
         dark_title(root)
         root.protocol("WM_DELETE_WINDOW", self.on_close)
+        self.sending, self.send_cancel = None, threading.Event()    # an upload runs beside everything else
         self._build()
         self._busy(False)
         root.after(100, self._poll)
@@ -495,7 +585,7 @@ class ClipsWindow:
         line = ttk.Label(main, textvariable=self.status, style="Status.TLabel", justify="left")
         line.grid(row=6, column=0, sticky="ew")
         line.bind("<Configure>", lambda e: line.configure(wraplength=e.width))
-        self.set_more(True)          # everything shows until it has been walked through; Fewer options is the simple view
+        self.set_more(False)         # the simple view; More options shows the rest
         self.build_panel()
 
     def set_more(self, more):
@@ -628,7 +718,7 @@ class ClipsWindow:
 
     def upload(self):
         import clips_upload                 # only now is any upload code loaded
-        if not (self.review_only and self.data) or self.busy:
+        if not (self.review_only and self.data) or self.busy or self.sending is not None:
             return
         clips, taken = self.waiting_to_go()
         if not clips:
@@ -645,29 +735,28 @@ class ClipsWindow:
             if not client:
                 return
 
-        def upload_job(clips, times, kids, client):
-            if client:
-                self.q.put(("step", (0, 1, "Sign in on the Google page that just opened in your browser")))
-                clips_upload.keep(clips_upload.connect(client, self.cancel))
-            return clips_upload.send_all(clips, times, kids, self.cancel, lambda *a: self.q.put(("step", a)))
+        def send():
+            try:
+                if client:
+                    self.q.put(("send_step", (0, 1, "Sign in on the Google page that just opened in your browser")))
+                    clips_upload.keep(clips_upload.connect(client, self.send_cancel))
+                self.q.put(("sent", clips_upload.send_all(clips, times, kids, self.send_cancel,
+                                                          lambda *a: self.q.put(("send_step", a)))))
+            except core.ClipsError as e:
+                self.q.put(("sendfail", str(e)))
+            except Exception as e:
+                log("fault: " + traceback.format_exc())
+                self.q.put(("sendfail", "The upload went wrong: %s: %s" % (type(e).__name__, e)))
         gc.collect()        # the closed boxes go now, on this thread: Tk dislikes being tidied from the worker
+        self.send_cancel.clear()
+        self.sending = {path for path, _ in clips}
         self.status.set("Uploading...")
-        self._start(upload_job, clips, times, kids, client)
+        self._busy(False)
+        threading.Thread(target=send, daemon=True).start()
 
     def ask_client(self):
         import clips_upload
-        if not ask(self.root, "Connect your channel", "The first time, choose the client file you downloaded from Google's "
-                   "developer console (Desktop app, a .json file). Then you sign in on Google's page. Clips never sees your "
-                   "password.", yes="Choose the file"):
-            return None
-        path = filedialog.askopenfilename(parent=self.root, filetypes=[("Client file", "*.json")])
-        if not path:
-            return None
-        try:
-            return clips_upload.read_client(path)
-        except core.ClipsError as e:
-            tell(self.root, "Connect your channel", str(e))
-            return None
+        return clips_upload.builtin() or SetupBox(self.root).wait()
 
     def uploaded_marks(self):
         for c in (self.data[4] if self.review_only and self.data else []):
@@ -766,6 +855,9 @@ class ClipsWindow:
 
     def install_update(self, path):
         import clips_update
+        if self.sending is not None:
+            self.status.set("Not updated.")
+            return tell(self.root, "Clips", "Clips are still uploading. Update when that has finished.")
         try:
             if path.endswith(".zip"):
                 clips_update.apply(path)
@@ -865,6 +957,11 @@ class ClipsWindow:
         return len(made), len(skipped), out, {r: f for r, f in files.items() if os.path.isfile(f)}
 
     def do_cancel(self):
+        if self.sending is not None:
+            self.send_cancel.set()
+            self.status.set("Cancelling the upload...")
+            if not self.busy:
+                return
         self.cancel.set()
         self.status.set("Cancelling...")
         # Cancel is asked of the job politely first; if it has not stopped, its programs are cut off, and after that
@@ -885,6 +982,11 @@ class ClipsWindow:
             self.status.set("Stopped. The job did not answer to Cancel, so it was cut off.")
 
     def on_close(self):
+        if self.sending is not None:
+            if not ask(self.root, "Stop and close?", "Clips are still uploading. Those already up stay scheduled. Stop the "
+                       "rest and close?", yes="Stop and close", no="Keep working"):
+                return
+            self.send_cancel.set()
         if self.yw is not None and self.yw.busy and not self.yw.recording:
             if not ask(self.root, "Stop and close?", "Something is still being fetched from YouTube. Stop and close the window?",
                        yes="Stop and close", no="Keep working"):
@@ -907,14 +1009,14 @@ class ClipsWindow:
         self.busy = busy
         self.suggest_btn.state(["disabled"] if busy else ["!disabled"])
         self.cut_btn.state(["!disabled"] if not busy and self.data and not self.review_only else ["disabled"])
-        self.cancel_btn.state(["!disabled"] if busy else ["disabled"])
+        self.cancel_btn.state(["!disabled"] if busy or self.sending is not None else ["disabled"])
         self.watch_btn.state(["!disabled"] if not busy and self.data and self.tree.selection() else ["disabled"])
         self.adjust_btn.state(["!disabled"] if not busy and self.data and self.tree.selection() else ["disabled"])
         self.folder_btn.state(["!disabled"] if self.saved_in else ["disabled"])
         if self.review_only and self.data:          # a list of finished clips: cutting gives way to uploading
             self.cut_btn.pack_forget()
             self.upload_btn.pack(side="left", padx=(8, 0), after=self.suggest_btn)
-            self.upload_btn.state(["!disabled"] if not busy and self.ticked else ["disabled"])
+            self.upload_btn.state(["!disabled"] if not busy and self.ticked and self.sending is None else ["disabled"])
         else:
             self.upload_btn.pack_forget()
             self.cut_btn.pack(side="left", padx=8, after=self.suggest_btn)
@@ -942,6 +1044,23 @@ class ClipsWindow:
         self.root.after(100, self._poll)
 
     def handle(self, kind, value):
+        if kind == "send_step":
+            self.status.set(value[2] + "...")
+            self.uploaded_marks()
+            return
+        if kind in ("sent", "sendfail"):
+            self.sending = None
+            self._busy(self.busy)
+            self.uploaded_marks()           # some may have gone up even if it stopped
+            if kind == "sent":
+                self.status.set("%d clip%s uploaded and scheduled. You can change the times in YouTube Studio."
+                                % (value, "" if value == 1 else "s"))
+            else:
+                log("upload: " + value)
+                self.status.set(value)
+                if value != "Cancelled.":
+                    tell(self.root, "Upload", value)
+            return
         if kind == "step":
             done, of, what = value
             self.progress.configure(value=done / of)
@@ -963,10 +1082,6 @@ class ClipsWindow:
                 self.offer_update(*value)
             else:
                 self.install_update(value)
-        elif kind == "upload_job":
-            self.uploaded_marks()
-            self.status.set("%d clip%s uploaded and scheduled. You can change the times in YouTube Studio."
-                            % (value, "" if value == 1 else "s"))
         elif kind == "trim_job":
             rank, dst, trim, start, end = value
             c = self.data[4][rank - 1]
@@ -1060,6 +1175,8 @@ class ClipsWindow:
         if not got or got == (c["start"], c["end"]):
             return
         saved = self.saved.get(c["rank"])
+        if self.sending is not None and saved in self.sending:
+            return tell(self.root, "Adjust", "This clip is being uploaded just now.")
         if saved and os.path.isfile(saved):
             def trim_job(rank, dst, trim, start, end):
                 return (rank, dst, trim) + fx.retrim(dst, trim, start, end, cancel=self.cancel)

@@ -853,6 +853,21 @@ class UploadTest(unittest.TestCase):
             clips_upload.upload("A", __file__, "t", dt.datetime.now().astimezone(), False,
                                 open_url=self.google(("videos", 403, b"quotaExceeded")))
 
+    def test_built_in_connection(self):
+        self.assertIsNone(clips_upload.builtin(self.d))
+        with open(os.path.join(self.d, clips_upload.BUILTIN), "w", encoding="utf-8") as f:
+            json.dump({"client_id": "i", "client_secret": "s", "refresh_token": "never"}, f)
+        self.assertEqual(clips_upload.builtin(self.d), {"client_id": "i", "client_secret": "s"})
+
+    def test_pages_open_in_the_default_of_chrome_and_opera(self):
+        for mine, want in (("opera", "opera"), ("chrome", "chrome"), (None, "chrome")):
+            ran = []
+            with mock.patch.object(clips_upload, "default_browser", lambda: mine), \
+                    mock.patch.object(clips_upload.signin, "find", lambda n: n), \
+                    mock.patch.object(clips_upload.subprocess, "Popen", ran.append):
+                clips_upload.open_browser("https://example.invalid/")
+            self.assertEqual(ran, [[want, "https://example.invalid/"]])
+
     def test_slots(self):
         now = dt.datetime(2030, 1, 1, 12, 0, tzinfo=dt.timezone.utc)
         hour = dt.timedelta(hours=1)

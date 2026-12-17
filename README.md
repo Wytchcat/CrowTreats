@@ -154,18 +154,21 @@ whether the videos are made for children (YouTube requires an answer). Each clip
 public at its time, even if the PC is off. A clip already uploaded is never sent again. You can move the times in
 YouTube Studio. YouTube allows this app 100 uploads a day, and a channel may have a lower limit of its own.
 
-**One-time setup**, using Google's own free developer console:
-1. [Create a project](https://console.cloud.google.com/projectcreate).
-2. Turn on [YouTube Data API v3](https://console.cloud.google.com/apis/library/youtube.googleapis.com).
-3. Set up the [consent screen](https://console.cloud.google.com/auth/overview) as **External**, then press
-   **Publish app** (left in testing, the sign-in ends after 7 days).
-4. Under [Clients](https://console.cloud.google.com/auth/clients), create a **Desktop app** client and download its
-   JSON file.
+A copy built with the connection already in it only asks you to sign in. Otherwise, one-time setup, all inside Clips. Press **Connect YouTube for uploads...** on the From YouTube tab (or the first
+**Upload**). The box has a button for each of Google's pages:
+1. On [Manage resources](https://console.cloud.google.com/cloud-resource-manager), press **Create project**, type any name, press
+   **Create**.
+2. Check the project named in the upper left is your new one (if not, press it and pick it). Then, on YouTube Data
+   API v3, press **Enable**.
+3. Press **Get Started**. App name: Clips; choose your email under User support email; **Next**. Audience:
+   **External**; **Next**. Type your email; **Next**. Tick **I agree**, **Continue**, **Create**.
+4. Under Publishing status, press **Publish app** (left in testing, the sign-in ends after 7 days).
+5. Press **Create client**. Application type: **Desktop app**; **Create**. Copy the client ID and client secret into the
+   two boxes straight away (Google shows the secret only once).
 
-The button **Connect YouTube for uploads...** on the From YouTube tab (or the first **Upload**) asks for that file, then opens Google's sign-in page in Chrome or Opera. Google warns that the app
-is not verified, because it is your own project: choose **Advanced**, then continue. The app asks only for permission
-to upload, never sees your password, and keeps the sign-in encrypted for your Windows account
-(`%APPDATA%\ClipsNoAI\youtube.dat`; delete it to disconnect).
+Press **Sign in with Google**. Google warns that the app is not verified, because it is your own project: choose
+**Advanced**, then continue. The app asks only for permission to upload, never sees your password, and keeps the sign-in
+encrypted for your Windows account (`%APPDATA%\\ClipsNoAI\\youtube.dat`; delete it to disconnect).
 
 ### Signing in (members-only, private or age-restricted videos)
 
