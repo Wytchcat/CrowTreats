@@ -25,38 +25,33 @@ To update, download the newest APK and install it over the old one. To remove it
 
 ## Using it on an Android phone
 
-**Fastest: clips without downloading the video.** Leave **Only fetch the clips** ticked, paste a YouTube link (or share
-it to the app), set how many clips, and tap **Fetch**. They are saved in **Movies/Clips**. Untick it to get the whole
-video and pick the moments yourself.
+The app has three tabs along the bottom: **Get**, **Review** and **Upload**. It works on **one video at a time**.
 
-### 1. Get a video
+### 1. Get
 
-Use any one of these:
-- **A video already on the phone:** tap **Choose a video on this phone**.
-- **A YouTube link:** in the YouTube app tap **Share** and pick **Clips (no AI)**, or paste the link into the box.
-  Choose the quality, then tap **Fetch**. The app says how long and how big it is before downloading.
-- **Many at once:** paste your channel link (like `youtube.com/@yourname`) or a playlist link and tap **Fetch**. For a
-  channel, choose **Videos**, **Live streams** or **Shorts**. Then give numbers (1 is the newest) or dates, or choose
-  by hand. To have them clipped too, say how many clips to cut from each.
-- **Your own videos, no link needed:** tap **My videos in YouTube Studio**. Sign in, choose **Content**, then a video's
-  three dots and **Download**. The video opens in the app. This is YouTube's own download, so YouTube decides the
-  quality (often 720p).
-- **A private, members-only or age-restricted video:** tick **Sign in to YouTube for this fetch** before tapping
-  **Fetch**, and sign in on the page that opens.
-- **A video you fetched before:** tap **Fetched videos**.
+- **A video already on the phone:** tap **Choose a video on this phone**. Clips are suggested by themselves.
+- **A YouTube link:** in the YouTube app tap **Share** and pick **Clips (no AI)**, or press **Paste**. Then tap **Find video**.
+- **One video of a channel or playlist:** paste its link, tap **Find video**, pick one video, then **Get clips from this
+  video**. Long streams are better done on the computer.
 
-A stream that is **live now** is recorded from its start when you tap **Fetch**. **Use what's recorded so far** lets
-you cut clips while it goes on; **Stop recording** ends it and keeps it.
+**Clips to suggest** sets how many. **More options** holds: fetching only the clips (on to start with, which needs far
+less space) or the whole video, the quality, the clip shape, signing in for a private video, **My videos in YouTube
+Studio**, **Fetched videos**, the kind of video, lengths, weights, subtitle, hint and chat files, **Update yt-dlp** and
+**Licences**. When the whole video is fetched, videos too big for the phone are greyed out.
 
-### 2. Make clips
+A stream that is **live now** is recorded from its start (untick **Only fetch the clips** first). **Use what's recorded so
+far** lets you cut clips while it goes on; **Stop recording** ends it and keeps it.
 
-1. Tap **Suggest clips**. A long video takes a while; you can leave the app and it keeps working.
-2. Tap **Watch** to preview one. The best five are already ticked; change the ticks as you like.
-3. Choose the shape: whole picture with blurred sides, cut to the middle, or two people one above the other.
-4. Tap **Cut ticked**. The clips are saved in **Movies/Clips** on the phone, each with a **Share** button.
+### 2. Review
 
-**Options** holds the kind of video, clip lengths, how many suggestions, the weights, and optional subtitle, hint and
-chat files. Captions appear only when there is a subtitle track or file.
+Look at one clip at a time: **Watch** it, **Trim** it a second at a time, then **Approve** or **Skip**. Captions appear
+only when there is a subtitle track or file. Clips made straight from a link are already saved and cannot be trimmed
+on the phone.
+
+### 3. Upload
+
+Tap **Save approved clips to this phone**. They go to **Movies/Clips**, each with a **Share** button. Uploading to
+YouTube from the phone is not built yet; use the Windows program for scheduled uploads.
 
 ### About signing in
 

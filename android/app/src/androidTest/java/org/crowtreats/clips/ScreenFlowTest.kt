@@ -4,9 +4,6 @@ import android.content.Intent
 import android.net.Uri
 import android.view.View
 import android.widget.Button
-import android.widget.CheckBox
-import android.widget.EditText
-import android.widget.Spinner
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.test.core.app.ActivityScenario
@@ -63,19 +60,17 @@ class ScreenFlowTest {
         }
         var saved: Uri? = null
         ActivityScenario.launch<MainActivity>(share).use { sc ->
-            waitFor(sc, "the video is loaded", 60) { it.findViewById<View>(R.id.suggest).visibility == View.VISIBLE }
-            waitFor(sc, "the options are filled in", 60) { it.findViewById<Spinner>(R.id.preset).selectedItem == "everything" }
+            waitFor(sc, "clips are suggested on their own", 180) { it.findViewById<View>(R.id.reviewClip).visibility == View.VISIBLE && !Jobs.state.running }
             sc.onActivity {
-                it.findViewById<EditText>(R.id.count).setText("3")
-                it.findViewById<Button>(R.id.suggest).performClick()
+                assertEquals("Clip 1 of 5", it.findViewById<TextView>(R.id.title).text.toString())
+                it.findViewById<Button>(R.id.approve).performClick()
+                assertEquals("on to the next", "Clip 2 of 5", it.findViewById<TextView>(R.id.title).text.toString())
+                it.findViewById<Button>(R.id.startLater).performClick()
             }
-            waitFor(sc, "suggestions are listed", 120) { it.findViewById<LinearLayout>(R.id.list).childCount > 0 && !Jobs.state.running }
+            waitFor(sc, "the trimmed clip is checked", 120) { !Jobs.state.running }
             sc.onActivity {
-                val list = it.findViewById<LinearLayout>(R.id.list)
-                val boxes = (0 until list.childCount).map { i -> list.getChildAt(i).findViewById<CheckBox>(R.id.tick) }
-                assertEquals("three asked for", 3, boxes.size)
-                assertTrue("the best is ticked to start with", boxes[0].isChecked)
-                boxes.drop(1).forEach { b -> b.isChecked = false }
+                repeat(4) { _ -> it.findViewById<Button>(R.id.skip).performClick() }
+                assertEquals("after the last, Upload", View.VISIBLE, it.findViewById<View>(R.id.uploadPanel).visibility)
                 it.findViewById<Button>(R.id.cut).performClick()
             }
             waitFor(sc, "a clip is saved with a Share button", 300) { it.findViewById<LinearLayout>(R.id.saved).childCount == 1 && !Jobs.state.running }
