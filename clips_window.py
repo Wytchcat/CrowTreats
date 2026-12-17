@@ -246,7 +246,8 @@ class SetupBox(tk.Toplevel):
     change nothing; Enter is Cancel."""
 
     STEPS = (("1. Press Create project, type any name, then press Create.", "https://console.cloud.google.com/cloud-resource-manager"),
-             ("2. YouTube Data API v3: press Enable.",
+             ("2. Check the project named in the upper left is your new one (if not, press it and pick it). "
+              "Then, on YouTube Data API v3, press Enable.",
               "https://console.cloud.google.com/apis/library/youtube.googleapis.com"),
              ("3. Press Get Started. App name: Clips. Pick your email under User support email, press Next. "
               "Choose External, press Next. Type your email, press Next. Tick I agree, press Continue, then Create.",

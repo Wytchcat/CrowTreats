@@ -158,7 +158,8 @@ A copy built with the connection already in it only asks you to sign in. Otherwi
 **Upload**). The box has a button for each of Google's pages:
 1. On [Manage resources](https://console.cloud.google.com/cloud-resource-manager), press **Create project**, type any name, press
    **Create**.
-2. YouTube Data API v3: press **Enable**.
+2. Check the project named in the upper left is your new one (if not, press it and pick it). Then, on YouTube Data
+   API v3, press **Enable**.
 3. Press **Get Started**. App name: Clips; choose your email under User support email; **Next**. Audience:
    **External**; **Next**. Type your email; **Next**. Tick **I agree**, **Continue**, **Create**.
 4. Under Publishing status, press **Publish app** (left in testing, the sign-in ends after 7 days).
