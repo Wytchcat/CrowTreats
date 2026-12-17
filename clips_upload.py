@@ -115,9 +115,22 @@ def access_token(data, open_url=urllib.request.urlopen):
                    "refresh_token": data["refresh_token"], "grant_type": "refresh_token"}, open_url)["access_token"]
 
 
+def default_browser():
+    """"chrome" or "opera" when that is what Windows opens web pages with, else None."""
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                            r"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice") as k:
+            chosen = winreg.QueryValueEx(k, "ProgId")[0].lower()
+    except (ImportError, OSError):
+        return None
+    return next((name for name in signin.BROWSERS if chosen.startswith(name)), None)
+
+
 def open_browser(address):
-    """In Chrome or Opera, never another browser."""
-    for name in signin.BROWSERS:
+    """In the user's own default if that is Chrome or Opera, else whichever of the two is there; never another."""
+    mine = default_browser()
+    for name in sorted(signin.BROWSERS, key=lambda n: n != mine):
         program = signin.find(name)
         if program:
             subprocess.Popen([program, address])
