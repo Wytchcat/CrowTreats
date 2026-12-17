@@ -130,4 +130,24 @@
     <string name="approved_clips">Approved clips: %1$d</string>
     <string name="save_clips">Save approved clips to this phone (%1$d)</string>
     <string name="all_saved">All approved clips are saved in Movies, Clips.</string>
+    <string name="youtube_connected">YouTube connected for uploads.</string>
+    <string name="youtube_not_connected">YouTube is not connected.</string>
+    <string name="youtube_failed">Google did not let this app sign in (%1$s).</string>
+    <string name="connect_youtube">Connect YouTube</string>
+    <string name="change_channel">YouTube connected. Change account or channel</string>
+    <string name="post_every">Post one every</string>
+    <string name="first_post">First post: %1$s</string>
+    <string name="first_post_day">Which day?</string>
+    <string name="first_post_hour">What time?</string>
+    <string name="for_children">Made for children?</string>
+    <string name="no">No</string>
+    <string name="yes">Yes</string>
+    <string name="clip_at">Clip %1$d: %2$s</string>
+    <string name="and_more">and %1$d more</string>
+    <string name="upload_clips">Upload clips (%1$d)</string>
+    <string name="posts_note">Each goes up private, and YouTube makes it public at its time, even with the phone off.</string>
+    <string name="uploading">Getting ready to upload</string>
+    <string name="upload_of">Clip %1$d of %2$d.</string>
+    <string name="uploaded_done">Uploaded %1$d. YouTube posts them on schedule.</string>
+    <string name="uploaded_some">Uploaded %1$d, then stopped: %2$s</string>
 </resources>

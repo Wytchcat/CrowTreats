@@ -130,6 +130,7 @@ class MainActivity : AppCompatActivity() {
         button(R.id.endEarlier) { trim(0, -1) }
         button(R.id.endLater) { trim(0, 1) }
         options = Options(this)
+        uploads = UploadTab(this, ::draw) { Work.message = it; draw() }
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) askNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -139,6 +140,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private lateinit var options: Options
+    private lateinit var uploads: UploadTab
 
     private fun choose(kind: FileKind) {
         fileWanted = kind
@@ -835,7 +837,32 @@ class MainActivity : AppCompatActivity() {
         val canCut = Work.video != null && Work.approved.isNotEmpty()
         show(R.id.cut, canCut && !busy)
         text(R.id.cut, getString(R.string.save_clips, Work.approved.size))
+        uploads.draw(approvedItems(), busy)
         drawSaved()
+    }
+
+    /** The approved clips for the uploader. One from the loaded video is cut just before it goes, one at a time. */
+    private fun approvedItems(): List<UploadTab.Item> {
+        val video = Work.video
+        val shape = shape()
+        val app = applicationContext
+        return Work.approved.toList().mapNotNull { i ->
+            val c = Work.clips[i]
+            if (c.file != null) {
+                val name = Work.saved.getOrNull(i)?.first?.removeSuffix(".mp4") ?: return@mapNotNull null
+                UploadTab.Item(name, name) { c.file }
+            } else {
+                if (video == null) return@mapNotNull null
+                val title = "${video.nameWithoutExtension.take(80)} - clip ${i + 1}"
+                val pick = JSONArray().put(JSONObject().put("start", c.start).put("end", c.end)).toString()
+                UploadTab.Item("${video.name}|${c.start}-${c.end}|$shape", title) {
+                    val out = File(app.cacheDir, "upload")
+                    out.deleteRecursively()
+                    val made = Engine.get(app).callAttr("cut", video.absolutePath, pick, shape, out.absolutePath, Jobs.Listener { _, _, _ -> })
+                    File(JSONArray(made.toString()).getString(0))
+                }
+            }
+        }
     }
 
     private fun drawSaved() {

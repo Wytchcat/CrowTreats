@@ -1,4 +1,5 @@
 """For UpdateTest only: a made-up yt-dlp release, served from memory."""
+import time
 import hashlib
 import importlib
 import io
@@ -175,6 +176,45 @@ def recording():
                               bool(seen and seen[0] > 0))
     shutil.rmtree(base, ignore_errors=True)
     return out
+
+
+def scheduled(folder):
+    """An upload against a stand-in for YouTube: private, timed, noted once, and the next time is clear of it."""
+    import clips_android as phone
+    path = os.path.join(folder, "c.mp4")
+    with open(path, "wb") as f:
+        f.write(b"x" * 1000)
+    seen = []
+
+    class Reply:
+        def __init__(self, body, headers):
+            self.body, self.headers = body, headers
+
+        def read(self):
+            return self.body
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def youtube(request, timeout=60):
+        seen.append(request)
+        if request.get_method() == "POST":
+            return Reply(b"", {"Location": "https://www.googleapis.com/upload/there"})
+        return Reply(b'{"id": "abc"}', {})
+
+    class Quiet:
+        def progress(self, *a):
+            pass
+    first = int(time.time()) // 3600 * 3600 + 7200
+    phone.upload("token", path, "T <1>", first, False, folder, "k", Quiet(), youtube)
+    meta = json.loads(seen[0].data)
+    times = json.loads(phone.upload_times(folder, first, 4, 2))
+    return "%s %s %s %s %s" % (meta["snippet"]["title"], meta["status"]["privacyStatus"],
+                              meta["status"]["selfDeclaredMadeForKids"], phone.uploaded(folder),
+                              [(t - first) // 3600 for t in times])
 
 
 def run():

@@ -50,8 +50,14 @@ on the phone.
 
 ### 3. Upload
 
-Tap **Save approved clips to this phone**. They go to **Movies/Clips**, each with a **Share** button. Uploading to
-YouTube from the phone is not built yet; use the Windows program for scheduled uploads.
+1. Tap **Connect YouTube** and choose your account and channel. If Google says the app is not verified, choose
+   **Advanced** and continue.
+2. Choose how often to post, the first post's day and time, and whether the clips are made for children.
+3. Tap **Upload clips**. Each goes up private, and YouTube makes it public at its time, even with the phone off. Keep the
+   phone on and online until it says it has finished.
+
+**Save approved clips to this phone** puts them in **Movies/Clips**, each with a **Share** button. The phone and the
+computer do not see each other's schedules, so clips from both could go out at the same time.
 
 ### About signing in
 

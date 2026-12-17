@@ -11,8 +11,8 @@ android {
         applicationId = "org.crowtreats.clips"
         minSdk = 26
         targetSdk = 35
-        versionCode = 7
-        versionName = "0.2.0"
+        versionCode = 8
+        versionName = "0.3.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += (findProperty("abis") as String? ?: "arm64-v8a,x86_64").split(",") }     // phones, and the emulator
     }
@@ -39,13 +39,14 @@ chaquopy {
     sourceSets {
         getByName("main") {
             srcDir("../..")                        // the clip engine is the PC tool's own, not a copy
-            include("clips_core.py", "clips_ffmpeg.py", "clips_android.py", "clips_fetch.py")
+            include("clips_core.py", "clips_ffmpeg.py", "clips_upload.py", "clips_android.py", "clips_fetch.py")
         }
     }
 }
 
 dependencies {
     implementation("androidx.appcompat:appcompat:1.8.0")
+    implementation("com.google.android.gms:play-services-auth:22.0.0")     // Google sign-in for uploads
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
