@@ -8,6 +8,8 @@ FFmpeg 8.1.4 (reads and cuts video): GNU LGPL version 2.1 or later, full text be
 Chaquopy 17.2.0 (runs Python in the app): MIT. chaquo.com/chaquopy
 Python 3.13: Python Software Foundation Licence. python.org/psf/license
 AndroidX libraries and the Kotlin library: Apache License 2.0, full text below.
+Google Play services sign-in library (play-services-auth 22.0.0, used only to upload to your YouTube channel): Android
+Software Development Kit License. developer.android.com/studio/terms
 
 Source code of ffmpeg and the libraries inside it
 The exact source archives, and the script that builds them (android/ffmpeg/build.sh, which you may change and run to
