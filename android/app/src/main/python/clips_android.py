@@ -1,4 +1,6 @@
-"""The phone side of the clip engine: points the PC tool's own modules at the phone's ffmpeg. No network."""
+"""The phone side of the clip engine: points the PC tool's own modules at the phone's ffmpeg. No network of its own;
+uploading goes through the PC's clips_upload."""
+import datetime as dt
 import json
 import os
 import shutil
@@ -164,6 +166,30 @@ def self_test(work):
             changed = sum(1 for a, b in zip(looks["plain"], looks["captions"]) if abs(a - b) > 80)
             out.append("captions %s %s: %d pixels differ" % (shape, "drawn" if changed > 150 else "FAILED", changed))
     return "\n".join(out)
+
+
+def upload_times(folder, start, hours, count):
+    """When the next count uploads go public (seconds since 1970), hours apart from start, clear of those in folder."""
+    import clips_upload as up
+    taken = [dt.datetime.fromisoformat(v["publish_at"]) for v in up.read_uploaded(folder).values()]
+    at = dt.datetime.fromtimestamp(float(start)).astimezone()
+    return json.dumps([int(t.timestamp()) for t in up.slots(at, int(hours), int(count), taken)])
+
+
+def uploaded(folder):
+    """The keys of the clips already sent."""
+    import clips_upload as up
+    return json.dumps(list(up.read_uploaded(folder)))
+
+
+def upload(token, path, title, at, made_for_kids, folder, key, listener, open_url=None):
+    """One clip to the signed-in channel, private until the time at; noted in folder under key."""
+    import clips_upload as up
+    when = dt.datetime.fromtimestamp(float(at), dt.timezone.utc)
+    extra = {"open_url": open_url} if open_url else {}
+    video = up.upload(token, path, title, when, bool(made_for_kids), CANCEL,
+                      lambda got, size: listener.progress(float(got), float(size), "Uploading " + title), **extra)
+    up.note_uploaded(folder, key, video, when)
 
 
 def ytdlp_version():

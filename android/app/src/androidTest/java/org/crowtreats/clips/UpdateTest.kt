@@ -51,6 +51,14 @@ class UpdateTest {
         assertEquals("made up False None", check().callAttr("signed").toString())
     }
 
+    @Test fun anUploadIsPrivateTimedAndSentOnce() {
+        val folder = File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir, "sent")
+        folder.deleteRecursively()
+        folder.mkdirs()
+        assertEquals("T (1) private False [\"k\"] [4, 8]", check().callAttr("scheduled", folder.absolutePath).toString())
+        folder.deleteRecursively()
+    }
+
     @Test fun aPlaylistGivesOnlyRealVideos() {
         assertEquals("https://www.youtube.com/@someone/videos ['https://www.youtube.com/watch?v=dQw4w9WgXcQ One 61']",
             check().callAttr("lists").toString())

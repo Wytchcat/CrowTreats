@@ -120,7 +120,28 @@
             <!-- Upload -->
             <LinearLayout android:id="@+id/uploadPanel" style="@style/Column">
                 <TextView android:id="@+id/uploadCount" style="@style/Wide" android:textStyle="bold" />
-                <Button android:id="@+id/cut" style="@style/Accent" android:layout_width="match_parent" android:layout_height="wrap_content" />
+                <LinearLayout android:id="@+id/scheduleBox" style="@style/Column">
+                    <Button android:id="@+id/connect" style="@style/Plain" android:layout_width="match_parent" />
+                    <TextView style="@style/Wide" android:layout_marginTop="10dp" android:text="@string/post_every" android:textStyle="bold" />
+                    <LinearLayout style="@style/Row">
+                        <Button android:id="@+id/every4" style="@style/Half" android:minWidth="0dp" android:text="4 h" />
+                        <Button android:id="@+id/every6" style="@style/Half" android:minWidth="0dp" android:text="6 h" />
+                        <Button android:id="@+id/every8" style="@style/Half" android:minWidth="0dp" android:text="8 h" />
+                        <Button android:id="@+id/every12" style="@style/Half" android:minWidth="0dp" android:text="12 h" />
+                        <Button android:id="@+id/every24" style="@style/Half" android:minWidth="0dp" android:text="24 h" />
+                    </LinearLayout>
+                    <Button android:id="@+id/firstPost" style="@style/Plain" android:layout_width="match_parent" />
+                    <TextView style="@style/Wide" android:layout_marginTop="10dp" android:text="@string/for_children" android:textStyle="bold" />
+                    <RadioGroup android:id="@+id/kids" style="@style/Row">
+                        <RadioButton android:id="@+id/kidsNo" android:layout_width="wrap_content" android:layout_height="48dp" android:text="@string/no" />
+                        <RadioButton android:id="@+id/kidsYes" android:layout_width="wrap_content" android:layout_height="48dp"
+                            android:layout_marginStart="24dp" android:text="@string/yes" />
+                    </RadioGroup>
+                    <TextView android:id="@+id/schedule" style="@style/Note" />
+                    <Button android:id="@+id/upload" style="@style/Accent" android:layout_width="match_parent" android:layout_height="wrap_content" />
+                    <TextView style="@style/Note" android:text="@string/posts_note" />
+                </LinearLayout>
+                <Button android:id="@+id/cut" style="@style/Plain" android:layout_width="match_parent" />
                 <LinearLayout android:id="@+id/saved" style="@style/Column" />
             </LinearLayout>
         </LinearLayout>

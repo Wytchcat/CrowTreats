@@ -9,6 +9,7 @@ import io
 import json
 import threading
 import time
+import clips_signin
 import clips_core as core
 import clips_update
 import clips_upload
@@ -863,7 +864,7 @@ class UploadTest(unittest.TestCase):
         for mine, want in (("opera", "opera"), ("chrome", "chrome"), (None, "chrome")):
             ran = []
             with mock.patch.object(clips_upload, "default_browser", lambda: mine), \
-                    mock.patch.object(clips_upload.signin, "find", lambda n: n), \
+                    mock.patch.object(clips_signin, "find", lambda n: n), \
                     mock.patch.object(clips_upload.subprocess, "Popen", ran.append):
                 clips_upload.open_browser("https://example.invalid/")
             self.assertEqual(ran, [[want, "https://example.invalid/"]])

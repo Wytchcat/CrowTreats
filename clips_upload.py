@@ -18,7 +18,6 @@ import urllib.parse
 import urllib.request
 
 import clips_core as core
-import clips_signin as signin
 
 AUTH = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN = "https://oauth2.googleapis.com/token"
@@ -124,11 +123,13 @@ def default_browser():
             chosen = winreg.QueryValueEx(k, "ProgId")[0].lower()
     except (ImportError, OSError):
         return None
+    import clips_signin as signin
     return next((name for name in signin.BROWSERS if chosen.startswith(name)), None)
 
 
 def open_browser(address):
     """In the user's own default if that is Chrome or Opera, else whichever of the two is there; never another."""
+    import clips_signin as signin
     mine = default_browser()
     for name in sorted(signin.BROWSERS, key=lambda n: n != mine):
         program = signin.find(name)
