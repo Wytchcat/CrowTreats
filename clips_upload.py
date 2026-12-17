@@ -1,7 +1,7 @@
 """Sends approved clips to the user's own YouTube channel, each private with a time at which YouTube makes it public.
 
 Loaded only when Upload is pressed. Uses YouTube's official upload connection (OAuth for a desktop app, with PKCE).
-The client file is the user's own, from Google's console. What is kept is that client and the sign-in's refresh token,
+The client ID and secret are from the user's own Google project, pasted into the app. What is kept is that client and the sign-in's refresh token,
 encrypted by Windows for this user (DPAPI); the app never sees a password. Only upload permission is asked for.
 """
 import base64
@@ -25,6 +25,7 @@ TOKEN = "https://oauth2.googleapis.com/token"
 UPLOAD = "https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status"
 SCOPE = "https://www.googleapis.com/auth/youtube.upload"
 CHUNK = 8 * 1024 * 1024
+BUILTIN = "google_client.json"      # written into a built copy by packaging/build.py; never in the source
 
 
 class SignedOut(core.ClipsError):
@@ -77,14 +78,14 @@ def forget(path=None):
         pass
 
 
-def read_client(path):
-    """The client file downloaded from Google's console (type Desktop app)."""
+def builtin(folder=None):
+    """The Google connection built into this copy, or None: then the setup box asks for it, once."""
     try:
-        with open(path, encoding="utf-8") as f:
-            c = json.load(f)["installed"]
-        return {"client_id": str(c["client_id"]), "client_secret": str(c["client_secret"])}
+        with open(os.path.join(folder or os.path.dirname(os.path.abspath(__file__)), BUILTIN), encoding="utf-8") as f:
+            got = json.load(f)
+        return {"client_id": str(got["client_id"]), "client_secret": str(got["client_secret"])}
     except (OSError, ValueError, KeyError, TypeError):
-        raise core.ClipsError("That is not a Desktop app client file from Google's console.")
+        return None
 
 
 def _open(request, open_url, timeout=60):
@@ -221,7 +222,13 @@ def note_uploaded(folder, name, video_id, publish_at):
     tmp = os.path.join(folder, "uploaded.json.new")
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(got, f, indent=1)
-    os.replace(tmp, os.path.join(folder, "uploaded.json"))
+    for wait in (0.05, 0.2, 1, None):       # the window may be reading it just now
+        try:
+            return os.replace(tmp, os.path.join(folder, "uploaded.json"))
+        except PermissionError:
+            if wait is None:
+                raise
+            time.sleep(wait)
 
 
 def slots(start, hours, count, taken=(), now=None):

@@ -9,6 +9,7 @@ import argparse
 import compileall
 import glob
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -131,7 +132,7 @@ def write(path, text):
         f.write(text)
 
 
-def stage(root, ytdlp, ytdlp_source_sha, version):
+def stage(root, ytdlp, ytdlp_source_sha, version, google=None):
     for f in APP:
         put(os.path.join(TOOL, f), os.path.join(root, "app", f))
     for f in RUNTIME:
@@ -152,6 +153,9 @@ def stage(root, ytdlp, ytdlp_source_sha, version):
     write(os.path.join(root, "ABOUT.txt"), ABOUT)
     write(os.path.join(root, "app", "version.txt"), version)
     write(os.path.join(root, "app", "base.txt"), base_of())
+    if google:      # the upload connection built in, so the user only signs in (never kept in the source)
+        write(os.path.join(root, "app", "google_client.json"),
+              json.dumps({k: google[k] for k in ("client_id", "client_secret")}))
     put(os.path.join(TOOL, "README.md"), os.path.join(root, "README.md"))
     # compiled once, never checked against the source, so the installed copy never writes or recompiles
     for d in (os.path.join(root, "runtime", "Lib"), os.path.join(root, "app")):
@@ -208,6 +212,7 @@ def main():
     ap.add_argument("--ytdlp", required=True, help="yt-dlp's plain-Python release (the file called yt-dlp)")
     ap.add_argument("--ytdlp-source", required=True, help="the matching yt-dlp.tar.gz; its SHA-256 goes in the written offer")
     ap.add_argument("--out", default="ClipsSetup.exe")
+    ap.add_argument("--google", action="store_true", help="build in the upload connection this computer is set up with")
     a = ap.parse_args()
     work = tempfile.mkdtemp(prefix="clipsbuild_")
     try:
@@ -215,7 +220,14 @@ def main():
         with open(a.ytdlp_source, "rb") as f:
             source_sha = hashlib.sha256(f.read()).hexdigest()
         version = time.strftime("%Y.%m.%d.%H%M", time.gmtime())      # what Check for updates compares
-        stage(root, os.path.abspath(a.ytdlp), source_sha, version)
+        google = None
+        if a.google:
+            sys.path.insert(0, TOOL)
+            import clips_upload
+            google = clips_upload.kept()
+            if not google:
+                sys.exit("Connect the channel in Clips on this computer first; there is no connection to build in.")
+        stage(root, os.path.abspath(a.ytdlp), source_sha, version, google=google)
         payload = os.path.join(work, "payload.zip")
         zip_up(root, payload)
         compile_setup(payload, os.path.abspath(a.out))

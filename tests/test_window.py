@@ -405,8 +405,11 @@ def child():
     went, boxes_seen, said, defaults = [], [], [], []
     cu.kept = lambda *a: {"client_id": "i", "client_secret": "s", "refresh_token": "R"}
 
+    hold = threading.Event()                    # the upload stays running until the test lets it go
+
     def fake_send(clips, times, kids, cancel=None, progress=None, **kw):
         went.append((clips, times, kids))
+        hold.wait(30)
         for (path, _), when in zip(clips, times):
             cu.note_uploaded(os.path.dirname(path), os.path.basename(path), "v", when)
         return len(clips)
@@ -428,7 +431,15 @@ def child():
           w.upload_btn.winfo_ismapped() and not w.cut_btn.winfo_ismapped() and w.upload_btn.instate(["!disabled"]),
           (w.upload_btn.winfo_ismapped(), w.cut_btn.winfo_ismapped(), w.upload_btn.state(), w.review_only, w.ticked))
     w.upload_btn.invoke()
-    pump(lambda: not w.busy and went, 10)
+    pump(lambda: went, 10)
+    gate.set()                                  # the second video's clip is made while the first uploads
+    pump(lambda: len(w.tree.get_children()) == had + 2, 10)
+    pump(seconds=0.3)
+    check("new clips are listed while an upload is running, which can be cancelled",
+          len(w.tree.get_children()) == had + 2 and w.sending is not None and w.cancel_btn.instate(["!disabled"])
+          and w.upload_btn.instate(["disabled"]), (len(w.tree.get_children()), w.sending))
+    hold.set()
+    pump(lambda: w.sending is None, 10)
     pump(seconds=0.3)
     check("Upload asks about children first, and Cancel is what Enter presses", boxes_seen == [(True, True)], (boxes_seen, defaults))
     check("only approved clips go, each with its time, and the list says when it posts",
@@ -556,6 +567,32 @@ def child():
     cu0.kept = lambda *a: dict(got0) or None
     cu0.connect = lambda client, cancel=None, **kw: dict(client, refresh_token="R")
     cu0.keep = lambda data, *a: got0.update(data)
+    import clips_upload as cu1
+    real_built, cu1.builtin = cu1.builtin, lambda *a: None
+    opened, seen = [], []
+    real_open, cu1.open_browser = cu1.open_browser, opened.append
+    real_setup = cw.SetupBox.wait
+
+    def paste(box):
+        box.update()
+        seen.append(box.go_btn.instate(["disabled"]))
+        box.ident.set("not an id")
+        box.secret.set("s")
+        seen.append(box.go_btn.instate(["disabled"]))
+        for button in box.opens:
+            button.invoke()
+        box.ident.set(" i.apps.googleusercontent.com ")
+        box.go_btn.invoke()
+        return box.answer
+    cw.SetupBox.wait = paste
+    got1 = w.ask_client()
+    check("the Google setup is all in the app: four pages open, two values are pasted, nothing else is taken",
+          got1 == {"client_id": "i.apps.googleusercontent.com", "client_secret": "s"} and seen == [True, True]
+          and len(opened) == 4 and all(a.startswith("https://console.cloud.google.com/") for a in opened), (got1, seen, opened))
+    cu1.builtin = lambda *a: {"client_id": "built", "client_secret": "in"}
+    cw.SetupBox.wait = lambda box: seen.append("asked")
+    check("a copy with the connection built in asks for nothing", w.ask_client()["client_id"] == "built" and "asked" not in seen, seen)
+    cw.SetupBox.wait, cu1.open_browser, cu1.builtin = real_setup, real_open, real_built
     w.ask_client = lambda: {"client_id": "i", "client_secret": "s"}
     yw.link_label()
     check("the upload connection shows as not connected", "Connect YouTube" in yw.link_btn.cget("text"), yw.link_btn.cget("text"))
@@ -645,6 +682,10 @@ def child():
         pump(seconds=1)
         shot(tb, os.path.join(shots, "adjust.png"))
         tb.destroy()
+        sb = cw.SetupBox(root)
+        pump(seconds=1)
+        shot(sb, os.path.join(shots, "setup.png"))
+        sb.destroy()
         ub = cw.UploadBox(root, 12, True, datetime.datetime(2030, 1, 2, 14, 0), [])
         ub.kids.set("No")
         pump(seconds=1)
