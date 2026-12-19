@@ -27,8 +27,10 @@ newer version is pinned in packaging/setup.cs.
   know about each other.
 
 ## Branches
-Twelve old claude/* branches from Dec 13-18 hold nothing that is not already on main (checked Dec 19). They are left
-in place until Wytchy says to delete them.
+Twelve old claude/* branches from Dec 13-18 held nothing that was not already on main (checked Dec 19). They were
+deleted Dec 19 (local and origin, no force) on Wytchy's say-so; their last commit ids are kept as restore points in the
+Othos-agent handoff note for CrowTreats (handoffs\crowtreats). About 45 other older claude/* branches remain, not
+examined.
 
 ## For whoever builds next
 - Windows release: `python packaging/build.py --google`, always with --google. Every GitHub release must carry both
