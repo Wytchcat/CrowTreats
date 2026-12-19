@@ -17,13 +17,22 @@ SUBS_OPTIONS = ""       # more options for the subtitles filter
 SUBS_STYLE = ""         # more of the caption style
 
 
+def installed_dir(*parts):
+    """A folder inside the installed Clips (no AI) app, %LOCALAPPDATA%\\Programs\\ClipsNoAI\\..., or None off Windows."""
+    base = os.environ.get("LOCALAPPDATA")
+    return os.path.join(base, "Programs", "ClipsNoAI", *parts) if base else None
+
+
 def find_ffmpeg(name="ffmpeg"):
-    """In the folder CLIPS_FFMPEG_DIR names, if it is set; else the one installed beside the app; else on the PATH."""
+    """In the folder CLIPS_FFMPEG_DIR names, if it is set; else the one installed beside the app; else on the PATH;
+    else the copy the installer put in the user's programs folder (so a source checkout never needs its own download)."""
     folder = os.environ.get("CLIPS_FFMPEG_DIR")
     if not folder:
         beside = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "ffmpeg", "bin")
         folder = beside if os.path.isdir(beside) else None
     p = shutil.which(name, path=folder) if folder else shutil.which(name)
+    if not p and not os.environ.get("CLIPS_FFMPEG_DIR"):
+        p = shutil.which(name, path=installed_dir("ffmpeg", "bin"))
     if not p:
         raise core.ClipsError("%s was not found. Set CLIPS_FFMPEG_DIR to the folder that holds it, or put it on the PATH." % name)
     return p
