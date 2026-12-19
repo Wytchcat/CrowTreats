@@ -99,9 +99,12 @@ def _python():
 
 
 def find_deno():
-    """Deno (CLIPS_DENO, else the one installed beside the app), or None: yt-dlp then looks on PATH itself."""
+    """Deno (CLIPS_DENO, else the one installed beside the app, else the installer's copy in the user's programs folder),
+    or None: yt-dlp then looks on PATH itself."""
     here = os.path.dirname(os.path.abspath(__file__))
-    for p in (os.environ.get("CLIPS_DENO"), os.path.join(here, "..", "deno", "deno.exe")):
+    base = os.environ.get("LOCALAPPDATA")
+    installed = os.path.join(base, "Programs", "ClipsNoAI", "deno", "deno.exe") if base else None
+    for p in (os.environ.get("CLIPS_DENO"), os.path.join(here, "..", "deno", "deno.exe"), installed):
         if p and os.path.isfile(p):
             return os.path.abspath(p)
     return None
