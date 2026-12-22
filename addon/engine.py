@@ -115,17 +115,29 @@ class TextModel:
             port = s.getsockname()[1]
         self.address, self.key = "http://127.0.0.1:%d" % port, secrets.token_hex(16)
         self.out = open(self.log or os.path.join(state.data_dir(), "text-model.log"), "wb")
-        self.p = subprocess.Popen([exe, "-m", model, "-c", str(CONTEXT), "-ngl", "999", "-np", "1", "--host", "127.0.0.1",
-                                   "--port", str(port), "--api-key", self.key, "--no-webui", "--reasoning", "off"],
-                                  stdout=self.out, stderr=self.out, stdin=subprocess.DEVNULL,
-                                  creationflags=fx.CREATE_NO_WINDOW)
-        fx._live.add(self.p)        # Cancel can cut it off like any other program
+        args = [exe, "-m", model, "-c", str(CONTEXT), "-np", "1", "--host", "127.0.0.1",
+                "--port", str(port), "--api-key", self.key, "--no-webui", "--reasoning", "off"]
         try:
-            self.wait()
+            # first with what fits on the graphics card; if the card runs out of memory, the processor alone
+            self.start(args)
+            if self.p.poll() is not None:
+                self.out.write(b"\nThe graphics card could not take the model: no offload, processor only.\n")
+                self.out.flush()
+                fx._live.discard(self.p)
+                self.start(args + ["--device", "none"])
+            if self.p.poll() is not None:
+                raise core.ClipsError("The text model did not start. Its log is in %s" % state.data_dir())
         except BaseException:
             self.__exit__()
             raise
         return self
+
+    def start(self, args):
+        """Starts the server and waits until it answers, or has stopped."""
+        self.p = subprocess.Popen(args, stdout=self.out, stderr=self.out, stdin=subprocess.DEVNULL,
+                                  creationflags=fx.CREATE_NO_WINDOW)
+        fx._live.add(self.p)        # Cancel can cut it off like any other program
+        self.wait()
 
     def wait(self, seconds=600):
         end = time.time() + seconds
@@ -133,7 +145,7 @@ class TextModel:
             if self.cancel is not None and self.cancel.is_set():
                 raise core.ClipsError("Cancelled.")
             if self.p.poll() is not None:
-                break
+                return
             try:
                 with LOCAL.open(self.address + "/health", timeout=5) as r:
                     if r.status == 200:
