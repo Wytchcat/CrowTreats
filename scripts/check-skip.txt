@@ -1,0 +1,3 @@
+# Test files scripts/check.sh leaves out: name, then why. Only tests that need Windows or take over 2 minutes,
+# never a failing one. Run these on the PC.
+test_window Needs Windows (drives the window on a hidden desktop)
