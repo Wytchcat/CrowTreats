@@ -5,3 +5,9 @@ PR naming (all Othos-family projects): every project is separate, with its own r
 CrowTreats build rule: every clips feature also gets an Android version. No AI on the phone: AI is hosted on the client's PC and the Android app is a view-and-command remote for it. Details: docs/android-companion-rule.md. PR naming: write "CrowTreats PR N (Wytchcat/CrowTreats#N)".
 
 PC work (standing rule, Dec 14): pull, build, rebuild and test on Rebecca's PC yourself, through a Remote Control session on the PC (Laphome), and run window tests only on a hidden desktop (her safety rule: never flash her screen; a test that needs the real screen needs her word). Never ask her to pull, rebuild or run anything; she only watches and confirms what she sees. Still never close or restart her running apps, or touch live Othos code, without her word.
+
+Check before a PR (Wytchcat, Dec 22): run `bash scripts/check.sh` from the repo root before opening or updating a PR. It must end with "All checks passed". What it lists as left out (Windows and window tests, anything over 2 minutes) still needs its usual run on the PC, as does `packaging/test_installer.py`.
+
+Tests are read-only (Wytchcat, Dec 22): never edit, delete, skip or weaken a test file or test folder to make a check pass. Fix the code; if a test looks wrong, ask Wytchcat before touching it. New work still gets new tests. `scripts/check-skip.txt` may list only tests that need Windows or take over 2 minutes, never a failing one, and a PR that adds to it says so.
+
+Test re-runs: a failing test is re-run and triaged by `scripts/suite_rerun.py` as in docs/test-rerun-plan.md (environment failures up to 3 re-runs, real failures 1, then to Rebecca; safety tests never waived; logs in test-logs/). Put the re-run lines in the PR. How we test and verify: the `othos-testing` skill in `.claude/skills/`.
