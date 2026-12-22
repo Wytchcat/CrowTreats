@@ -202,22 +202,6 @@ Tests: `python tests/test_clips.py` (the real-ffmpeg ones skip if ffmpeg is miss
 `python tests/test_window.py` (Windows only; runs on a hidden desktop, so nothing shows on screen).
 Not yet built: sound-repeat matching.
 
-## AI add-on (optional)
-
-Off unless you switch it on: press **AI add-on** at the top, then **Download** (about 9.5 GB, each file checked against its
-SHA-256), and tick **Use AI**. It then writes captions when a video has none, chooses clips by what is said and suggests
-titles. Everything runs on this computer; only the download uses the internet. With it off, Clips works as described above.
-
-- Captions for a video file are kept as `<video>.ai.srt` beside it. Correct wrong words there before pressing Cut ticked.
-- Suggested titles are in `titles.txt` beside the clips. Edit them there; an upload uses them.
-- What counts as a usable clip is in `addon/criteria.txt`. A `criteria.txt` in `%LOCALAPPDATA%\CrowTreatsAI` replaces it.
-- **Test on a video...** times each step and writes `ai-test.txt` in that folder.
-- Under AI the preset, weights, hint file, chat log and Spread are not used.
-
-Models: NVIDIA Parakeet TDT 0.6B v3 (CC-BY-4.0, run by parakeet.cpp, MIT) for captions; Qwen3.5-9B (Apache-2.0), or
-Inkling 2 Mini (Apache-2.0) as the backup, run by llama.cpp (MIT), for picks and titles. The engines are their Vulkan
-builds. The phone does not show the AI yet; that is a later step. Tests: `python tests/test_ai.py`.
-
 ## Installer for another computer
 
 `packaging/build.py` makes `ClipsSetup.exe`: one Windows setup file with the tool, its own Python and yt-dlp inside,

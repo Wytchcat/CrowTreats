@@ -505,9 +505,6 @@ class ClipsWindow:
         self.more_btn = ttk.Button(top, text="More options", command=lambda: self.set_more(not self.more))
         self.more_btn.pack(side="right")
         ttk.Button(top, text="Check for updates", command=self.check_updates).pack(side="right", padx=8)
-        self.ai_btn = ttk.Button(top, command=self.ai_panel)
-        self.ai_btn.pack(side="right")
-        self.ai_label()
         self._build_settings()
         self.book = ttk.Notebook(self.root)
         self.book.pack(fill="both", expand=True, padx=6, pady=6)
@@ -612,33 +609,6 @@ class ClipsWindow:
             if need > self.root.winfo_height() > 1:
                 self.root.geometry("%dx%d" % (self.root.winfo_width(), min(need, bottom - top - 40)))
 
-    # ---- the optional AI add-on (the addon folder); nothing of it runs unless it is switched on ----
-    def ai_on(self):
-        try:
-            from addon import state
-        except ImportError:
-            return False
-        return state.settings()["on"]
-
-    def ai_label(self):
-        on = self.ai_on()
-        self.ai_btn.configure(text="AI add-on: %s" % ("on" if on else "off"))
-        self.root.title("Clips" if on else "Clips (no AI)")
-
-    def ai_panel(self):
-        from addon import panel
-        panel.AIBox(self.root, self.ai_label)
-
-    def ai_choose(self):
-        """What chooses the clips when AI is on, or None. ClipsError when it is on but not downloaded."""
-        if not self.ai_on():
-            return None
-        from addon import choose, state
-        if state.missing():
-            raise core.ClipsError("AI is switched on but not downloaded yet. Open AI add-on and press Download, or "
-                                  "switch it off.")
-        return choose.choose
-
     # ---- inputs ----
     def choose(self, key, types):
         if types is None:
@@ -738,12 +708,12 @@ class ClipsWindow:
         for folder in self.listed:
             sent = clips_upload.read_uploaded(folder)
             taken += [datetime.datetime.fromisoformat(v["publish_at"]) for v in sent.values()]
-            title, titles = read_clip_report(folder)[0], fx.read_titles(folder)
+            title = read_clip_report(folder)[0]
             for c in self.data[4]:
                 name = os.path.basename(self.saved[c["rank"]])
                 if c["folder"] == folder and c["rank"] in self.ticked and name not in sent:
                     number = name.rsplit("-", 1)[-1].split(".")[0]
-                    clips.append((self.saved[c["rank"]], titles.get(name, "%s #%s" % (title[:90], number))[:100]))
+                    clips.append((self.saved[c["rank"]], "%s #%s" % (title[:90], number)))
         return clips, taken
 
     def upload(self):
@@ -821,11 +791,9 @@ class ClipsWindow:
 
     def batch_settings(self):
         """The cutting choices on this window, for cutting a batch. ValueError when a box is not a number."""
-        got = {"preset": self.preset.get(), "weights": {k: float(v.get()) for k, v in self.weights.items()},
-               "min_len": float(self.min_len.get()), "max_len": float(self.max_len.get()),
-               "spread": self.spread.get(), "reframe": self.reframe.get()}
-        ai = self.ai_choose()
-        return dict(got, choose=ai) if ai else got
+        return {"preset": self.preset.get(), "weights": {k: float(v.get()) for k, v in self.weights.items()},
+                "min_len": float(self.min_len.get()), "max_len": float(self.max_len.get()),
+                "spread": self.spread.get(), "reframe": self.reframe.get()}
 
     def fetched(self, video, subs):
         self.paths["video"].set(os.path.normpath(video))
@@ -932,7 +900,6 @@ class ClipsWindow:
             opts = {"preset": self.preset.get(), "weights": {k: float(v.get()) for k, v in self.weights.items()},
                     "min_len": float(self.min_len.get()), "max_len": float(self.max_len.get()),
                     "count": int(self.count.get()), "spread": self.spread.get()}
-            ai = self.ai_choose()
         except core.ClipsError as e:
             return tell(self.root, "Clips", str(e))
         except ValueError:
@@ -942,9 +909,9 @@ class ClipsWindow:
         self.show([])
         self.data = None
         self.status.set("Reading the video...")
-        self._start(self.suggest_job, os.path.abspath(src), extra, opts, ai)
+        self._start(self.suggest_job, os.path.abspath(src), extra, opts)
 
-    def suggest_job(self, src, extra, opts, ai=None):
+    def suggest_job(self, src, extra, opts):
         st = os.stat(src)
         key = (src, st.st_size, st.st_mtime_ns)
         m = self.measured.get(key)
@@ -952,12 +919,6 @@ class ClipsWindow:
             m = self.measured[key] = fx.measure(src, self.cancel, progress=lambda *a: self.q.put(("step", a)))
         cues, ht, hw, chat, notes = fx.load_inputs(src, m, *extra, cancel=self.cancel)
         count = opts.pop("count")
-        if ai:
-            sug, cues = ai(src, m, cues, min_len=opts["min_len"], max_len=opts["max_len"], count=count, cancel=self.cancel,
-                           progress=lambda *a: self.q.put(("step", a)), keep_captions=True)
-            # the "no captions" note is only true if the AI made none either
-            notes = [n for n in notes if not n.startswith("No subtitle text")]
-            return src, m, cues, notes, sug
         sug = core.distinct(core.suggest(m, hint_times=ht, hint_words=hw, chat=chat, cues=cues, count=count if opts["spread"] else 100000, **opts), count)
         if not sug:
             raise core.ClipsError("Nothing to clip: no stretch fits the length range.")
@@ -972,9 +933,6 @@ class ClipsWindow:
         if not out:
             return tell(self.root, "Clips", "Choose a folder for the clips.")
         over = self.overwrite.get()
-        if self.ai_on() and not self.paths["subs"].get().strip():
-            from addon import choose
-            cues = choose.saved_cues(src) or cues       # words corrected by hand since they were written
         there = [i for i in range(1, len(picks) + 1) if os.path.exists(os.path.join(out, "clip-%d.mp4" % i))]
         if over and there and not ask(self.root, "Replace clips?",
                                       "%d clip file(s) in that folder will be replaced. Replace them?" % len(there),
@@ -990,8 +948,6 @@ class ClipsWindow:
                                          progress=lambda i, n: self.q.put(("step", (i, n, "Cut %d of %d" % (i, n)))))
             if skipped:
                 notes = notes + ["Left alone (already there): " + ", ".join(os.path.basename(s) for s in skipped)]
-            fx.write_titles(out, [("clip-%d.mp4" % i, c) for i, c in enumerate(picks, 1)
-                                  if os.path.join(out, "clip-%d.mp4" % i) in made])
             name = os.path.splitext(os.path.basename(src))[0]
             with open(os.path.join(out, "report.md"), "w", encoding="utf-8") as f:
                 f.write(core.report_md(name, m, picks, notes))

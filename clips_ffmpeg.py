@@ -272,28 +272,6 @@ def join_parts(work, label):
     return out
 
 
-# ---- suggested titles, kept beside the clips where they can be corrected ----
-def read_titles(folder):
-    """{clip file name: title} from titles.txt beside the clips."""
-    try:
-        with open(os.path.join(folder, "titles.txt"), encoding="utf-8-sig", errors="replace") as f:
-            rows = [ln.strip().split(": ", 1) for ln in f]
-    except OSError:
-        return {}
-    return {r[0]: r[1].strip() for r in rows if len(r) == 2 and r[1].strip()}
-
-
-def write_titles(folder, named):
-    """named is [(clip file name, pick)] just cut. Their old titles go; picks that have a title get a new line."""
-    old = read_titles(folder)
-    new = {k: v for k, v in old.items() if k not in dict(named)}
-    new.update({name: c["title"] for name, c in named if c.get("title")})
-    if new == old:
-        return
-    with open(os.path.join(folder, "titles.txt"), "w", encoding="utf-8") as f:
-        f.write("".join("%s: %s\n" % kv for kv in sorted(new.items())))
-
-
 # ---- building the cut command (pure, tested without running) ----
 def _esc_filter_path(p):
     return p.replace("\\", "/").replace(":", "\\:").replace("'", "\\'")
@@ -366,26 +344,20 @@ def cut_clips(src, outdir, picks, *, cues=(), reframe="blur", overwrite=False, c
 
 
 def auto_clips(video, subs, outdir, n=5, *, preset=core.DEFAULT_PRESET, weights=None, min_len=20.0, max_len=60.0,
-               spread=False, reframe="blur", cancel=None, progress=None, choose=None):
+               spread=False, reframe="blur", cancel=None, progress=None):
     """For a batch: measure one video and cut its best n clips that don't overlap. Flashing stretches are never
-    picked on their own. Returns (files made, files already there and left alone). progress(done, of, what).
-    choose, when given, picks the moments and the captions in place of the sound and picture scoring."""
+    picked on their own. Returns (files made, files already there and left alone). progress(done, of, what)."""
     m = measure(video, cancel=cancel, progress=progress)
     cues, hint_times, hint_words, chat, notes = load_inputs(video, m, subs or None, None, None, cancel=cancel)
     count = max(20, n * 4)
-    if choose:
-        found, cues = choose(video, m, cues, min_len=min_len, max_len=max_len, count=count, cancel=cancel,
-                             progress=progress, keep_captions=True)
-    else:
-        found = core.distinct(core.suggest(m, preset=preset, weights=weights, min_len=min_len, max_len=max_len,
-                                           spread=spread, hint_times=hint_times, hint_words=hint_words, chat=chat,
-                                           cues=cues, count=count if spread else 100000), count)
+    found = core.distinct(core.suggest(m, preset=preset, weights=weights, min_len=min_len, max_len=max_len, spread=spread,
+                                       hint_times=hint_times, hint_words=hint_words, chat=chat, cues=cues,
+                                       count=count if spread else 100000), count)
     picks = core.pick_best([c for c in found if not c["sig"]["flashing"]], n)
     if not picks:
         raise core.ClipsError("Nothing to clip: no stretch fits the length range.")
     made, skipped = cut_clips(video, outdir, picks, cues=cues, reframe=reframe, cancel=cancel,
                               progress=(lambda i, of: progress(i, of, "Cut %d of %d" % (i, of))) if progress else None)
-    write_titles(outdir, [("clip-%d.mp4" % i, c) for i, c in enumerate(picks, 1) if os.path.join(outdir, "clip-%d.mp4" % i) in made])
     name = os.path.splitext(os.path.basename(video))[0]
     with open(os.path.join(outdir, "report.md"), "w", encoding="utf-8") as f:
         f.write(core.report_md(name, m, picks, notes))
@@ -534,7 +506,7 @@ def save_piece(read, opening, fragments, start, end, path, cancel=None):
 
 
 def link_clips(info, reader, outdir, n=5, *, preset=core.DEFAULT_PRESET, weights=None, min_len=20.0, max_len=60.0,
-               spread=False, reframe="blur", cancel=None, progress=None, spare=0.0, choose=None):
+               spread=False, reframe="blur", cancel=None, progress=None, spare=0.0):
     """Cut the best n clips of an online video. info is what yt-dlp says about it, with the picture and the sound chosen
     as two MP4 files; reader(one of those) gives its read function. Flashing stretches are passed over.
     Returns (files made, bytes fetched). progress(done, of, what)."""
@@ -561,13 +533,9 @@ def link_clips(info, reader, outdir, n=5, *, preset=core.DEFAULT_PRESET, weights
         m = measure(sound, cancel=cancel, progress=progress, picture=False)
         cues, hint_times, hint_words, chat, notes = load_inputs(sound, m, subs, None, None, cancel=cancel)
         count = max(20, n * 4)
-        if choose:
-            found, cues = choose(sound, m, cues, min_len=min_len, max_len=max_len, count=count, cancel=cancel,
-                                 progress=progress)
-        else:
-            found = core.distinct(core.suggest(m, preset=preset, weights=weights, min_len=min_len, max_len=max_len,
-                                               spread=spread, hint_times=hint_times, hint_words=hint_words, chat=chat,
-                                               cues=cues, count=count if spread else 100000), count)
+        found = core.distinct(core.suggest(m, preset=preset, weights=weights, min_len=min_len, max_len=max_len,
+                                           spread=spread, hint_times=hint_times, hint_words=hint_words, chat=chat,
+                                           cues=cues, count=count if spread else 100000), count)
         wanted = core.pick_best(found, n * 2)        # spares, for any that turn out to flash
         if not wanted:
             raise core.ClipsError("Nothing to clip: no stretch fits the length range.")
@@ -604,7 +572,6 @@ def link_clips(info, reader, outdir, n=5, *, preset=core.DEFAULT_PRESET, weights
             used.append(c)
         if not made:
             raise core.ClipsError("Every likely stretch has flashing, so no clip was made.")
-        write_titles(outdir, [("clip-%d.mp4" % i, c) for i, c in enumerate(used, 1)])
         with open(os.path.join(outdir, "report.md"), "w", encoding="utf-8") as f:
             f.write(core.report_md(info.get("title") or "video", m, used, notes))
         return made, fetched
