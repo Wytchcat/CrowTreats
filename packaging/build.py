@@ -24,7 +24,9 @@ TOOL = os.path.dirname(HERE)
 PY = sys.base_prefix
 
 APP = ["clips_core.py", "clips_ffmpeg.py", "clips_cli.py", "clips_window.py", "clips_youtube.py", "clips_signin.py",
-       "clips_youtube_window.py", "clips_update.py", "clips_upload.py", "Clips.pyw", "clips.ico"]
+       "clips_youtube_window.py", "clips_update.py", "clips_upload.py", "Clips.pyw", "clips.ico",
+       "addon/__init__.py", "addon/state.py", "addon/fetch.py", "addon/engine.py", "addon/choose.py", "addon/panel.py",
+       "addon/criteria.txt"]
 RUNTIME = ["python.exe", "pythonw.exe", "python3.dll", "python312.dll", "vcruntime140.dll", "vcruntime140_1.dll"]
 DLLS = ["_ctypes.pyd", "_tkinter.pyd", "tcl86t.dll", "tk86t.dll", "libffi-8.dll", "zlib1.dll", "_bz2.pyd", "_lzma.pyd",
         "_decimal.pyd", "_elementtree.pyd", "pyexpat.pyd", "select.pyd", "unicodedata.pyd", "winsound.pyd", "_queue.pyd",
@@ -68,7 +70,10 @@ https://github.com/denoland/deno/releases/tag/v2.9.9, which also has its source.
 ABOUT = """Clips (no AI)
 
 Cuts a long video into short vertical clips. It finds the likely best stretches from loudness, speech, scene changes
-and your own hints; no AI model is used, and your original videos are never changed.
+and your own hints, and your original videos are never changed. No AI is used unless you switch on the optional AI
+add-on, which you download yourself and which runs only on this computer. Its captions use NVIDIA's Parakeet TDT 0.6B v3
+(CC-BY-4.0, https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3), run by parakeet.cpp (MIT); clips are chosen by
+Qwen3.5-9B (Apache-2.0) or Inkling 2 Mini (Apache-2.0), run by llama.cpp (MIT).
 
 Parts inside this install, each under its own licence (see the LICENSES folder next to this program):
   Python 3.12 (PSF licence), yt-dlp (Unlicense), and, downloaded by setup from their makers, ffmpeg 9.0.2 (GPL v3)

@@ -310,6 +310,8 @@ class YouTubePanel(ttk.Frame):
             if not 1 <= count <= 50 or not self.settings:
                 raise ValueError
             return dict(self.settings(), n=count)
+        except core.ClipsError as e:
+            tell(self, "YouTube", str(e))
         except ValueError:
             tell(self, "YouTube", "Choose how many clips (1 to 50), and check the lengths and weights in the main window.")
 
