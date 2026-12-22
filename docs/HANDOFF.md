@@ -3,6 +3,10 @@
 This repository is public for now, so keep private details out of it. Read CLAUDE.md first. Start nothing until
 Wytchy asks; propose changes first and wait for the go-ahead. No AI in this tool.
 
+## AI build removed (Dec 22 2026; newer than the rest of this note)
+Wytchy asked to drop the whole AI add-on and start the AI work again from the top. CrowTreats PR 61 is reverted:
+there is no `addon/` folder and no AI tests. Do not start a new AI build until Wytchy says how.
+
 ## State, checked Dec 19 2026 01:15-01:20 PST
 - main is at 974aaf9 (PR 58 merged). No open PRs. All earlier work is merged, including the Android ffmpeg built from
   source (branch claude/android-own-ffmpeg is on main).
